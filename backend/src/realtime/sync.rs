@@ -3,7 +3,6 @@ use std::sync::Arc;
 
 use crate::config::AppConfig;
 use crate::db;
-use crate::email_theme;
 use crate::imap::client::{ImapClient, ImapCredentials};
 use crate::realtime::events::{EventBus, MailEvent};
 use crate::search::engine::UserIndex;
@@ -223,21 +222,17 @@ async fn index_message_bodies(
         let hash = user_hash.to_owned();
         database
             .run(move |conn| {
-                let att_json = serde_json::to_string(&body.attachments).ok();
-                let detected_theme = body
-                    .text_html
-                    .as_ref()
-                    .and_then(|h| email_theme::detect_email_theme(h))
-                    .map(|t| t.as_i32());
+                // Cache the body in the same form as when a message is opened.
+                let prepared = crate::routes::messages::prepare_body_for_cache(&body);
                 db::messages::cache_message_body(
                     conn,
                     &folder,
                     uid,
-                    body.text_html.as_deref(),
+                    prepared.html.as_deref(),
                     body.text_plain.as_deref(),
-                    att_json.as_deref(),
+                    prepared.attachments_json.as_deref(),
                     Some(&body.raw_headers),
-                    detected_theme,
+                    prepared.email_theme,
                 )?;
                 if let Some(text) = body.text_plain
                     && let Some(msg) = db::messages::get_single_message(conn, &folder, uid)?
