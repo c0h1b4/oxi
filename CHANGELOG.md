@@ -16,6 +16,9 @@ All notable changes are recorded here. oxi uses Semantic Versioning and labels
 
 ### Fixed
 
+- Generate the Message-ID of sent mail in the sender's domain instead of the SMTP
+  server's host name, which is often an internal name.
+
 - Check IMAP CONDSTORE support before requesting extension-specific SELECT,
   STATUS, or flag synchronization commands, avoiding rejected commands on
   servers without CONDSTORE (reported with QQ Mail in #99).

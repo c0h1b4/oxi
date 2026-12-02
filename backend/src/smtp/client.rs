@@ -38,6 +38,12 @@ pub trait SmtpClient: Send + Sync {
 /// performs the operation, and disconnects.
 pub struct RealSmtpClient;
 
+/// Domain for a generated Message-ID: the sender's domain, or the SMTP host when the
+/// sender has none (should not happen for a parsed mailbox, but never emit `<...@>`).
+fn message_id_domain<'a>(from_domain: &'a str, smtp_host: &'a str) -> &'a str {
+    if from_domain.is_empty() { smtp_host } else { from_domain }
+}
+
 #[async_trait]
 impl SmtpClient for RealSmtpClient {
     async fn send_message(
@@ -51,19 +57,21 @@ impl SmtpClient for RealSmtpClient {
         use lettre::transport::smtp::authentication::Credentials;
         use lettre::{AsyncSmtpTransport, AsyncTransport, Tokio1Executor};
 
-        // Generate a unique Message-ID.
-        let message_id = format!(
-            "<{}.{}@{}>",
-            uuid::Uuid::new_v4(),
-            uuid::Uuid::new_v4(),
-            creds.host
-        );
-
         // Build the email message.
         let from_mailbox: Mailbox = message
             .from
             .parse()
             .map_err(|e: lettre::address::AddressError| SmtpError::SendFailed(e.to_string()))?;
+
+        // Generate a unique Message-ID in the sender's own domain. The SMTP host is often an
+        // internal name (e.g. a relay on the LAN), and a Message-ID in a domain that does not
+        // exist publicly scores worse with spam filters.
+        let message_id = format!(
+            "<{}.{}@{}>",
+            uuid::Uuid::new_v4(),
+            uuid::Uuid::new_v4(),
+            message_id_domain(from_mailbox.email.domain(), &creds.host)
+        );
 
         let mut builder: MessageBuilder = lettre::Message::builder()
             .from(from_mailbox)
@@ -241,3 +249,18 @@ impl SmtpClient for RealSmtpClient {
 #[cfg(test)]
 #[path = "mock.rs"]
 pub mod mock;
+
+#[cfg(test)]
+mod message_id_tests {
+    use super::message_id_domain;
+
+    #[test]
+    fn uses_sender_domain() {
+        assert_eq!(message_id_domain("example.org", "relay.lan"), "example.org");
+    }
+
+    #[test]
+    fn falls_back_to_smtp_host() {
+        assert_eq!(message_id_domain("", "relay.lan"), "relay.lan");
+    }
+}
