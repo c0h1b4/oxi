@@ -25,6 +25,7 @@ import { FolderContextMenu } from "@/components/mail/FolderContextMenu";
 import { CreateFolderDialog } from "@/components/mail/CreateFolderDialog";
 import { AccountSwitcher } from "@/components/accounts/AccountSwitcher";
 import { cn } from "@/lib/utils";
+import { decodeImapUtf7, encodeImapUtf7 } from "@/lib/imapUtf7";
 import { TagSection } from "@/components/mail/TagSection";
 import type { Folder as FolderType } from "@/types/folder";
 
@@ -38,7 +39,7 @@ export function formatFolderName(name: string): string {
   if (lower === "junk" || lower === "spam" || lower === "[gmail]/spam") return "Spam";
   if (lower === "archive" || lower === "[gmail]/all mail") return "Archive";
   if (lower === "starred" || lower === "flagged") return "Starred";
-  return name;
+  return decodeImapUtf7(name);
 }
 
 /** Check whether a folder name refers to the Drafts folder. */
@@ -94,7 +95,8 @@ function InlineRenameInput({
   currentName: string;
   onDone: () => void;
 }) {
-  const [value, setValue] = useState(currentName);
+  // Edit the decoded name; the raw (IMAP modified UTF-7) name is what the server uses.
+  const [value, setValue] = useState(() => decodeImapUtf7(currentName));
   const inputRef = useRef<HTMLInputElement>(null);
   const renameFolder = useRenameFolder();
 
@@ -105,12 +107,12 @@ function InlineRenameInput({
 
   const handleSubmit = useCallback(() => {
     const trimmed = value.trim();
-    if (!trimmed || trimmed === currentName) {
+    if (!trimmed || encodeImapUtf7(trimmed) === currentName) {
       onDone();
       return;
     }
     renameFolder.mutate(
-      { name: currentName, newName: trimmed },
+      { name: currentName, newName: encodeImapUtf7(trimmed) },
       {
         onSuccess: () => onDone(),
         onError: () => {

@@ -16,6 +16,10 @@ All notable changes are recorded here. oxi uses Semantic Versioning and labels
 
 ### Fixed
 
+- Show folder names with non-ASCII characters decoded (IMAP modified UTF-7, e.g.
+  `K&APY-p` is shown as `Köp`), and encode names typed when creating or renaming
+  a folder.
+
 - Check IMAP CONDSTORE support before requesting extension-specific SELECT,
   STATUS, or flag synchronization commands, avoiding rejected commands on
   servers without CONDSTORE (reported with QQ Mail in #99).

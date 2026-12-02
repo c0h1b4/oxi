@@ -7,6 +7,7 @@ import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useCreateFolder } from "@/hooks/useFolders";
 import { cn } from "@/lib/utils";
+import { encodeImapUtf7 } from "@/lib/imapUtf7";
 import { useUiStore } from "@/stores/useUiStore";
 import { createFadeSlideVariants, createScaleFadeVariants } from "@/lib/motion/variants";
 import { AnimatedDiv } from "@/lib/motion/AnimatedDiv";
@@ -42,7 +43,7 @@ export function CreateFolderDialog({ open, onClose }: CreateFolderDialogProps) {
       if (!trimmed) return;
 
       createFolder.mutate(
-        { name: trimmed },
+        { name: encodeImapUtf7(trimmed) },
         {
           onSuccess: () => onClose(),
         },

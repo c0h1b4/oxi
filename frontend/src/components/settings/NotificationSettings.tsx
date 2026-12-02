@@ -10,6 +10,7 @@ import {
 import { useNotifications } from "@/hooks/useNotifications";
 import { useFolders } from "@/hooks/useFolders";
 import { cn } from "@/lib/utils";
+import { decodeImapUtf7 } from "@/lib/imapUtf7";
 
 // Internal Toggle component for switch-like controls
 function Toggle({
@@ -148,7 +149,7 @@ export function NotificationSettings() {
                   disabled={!prefs.enabled}
                   className="size-4 shrink-0 rounded border-border"
                 />
-                <span className="min-w-0 [overflow-wrap:anywhere]">{folder.name}</span>
+                <span className="min-w-0 [overflow-wrap:anywhere]">{decodeImapUtf7(folder.name)}</span>
               </label>
             );
           })}
