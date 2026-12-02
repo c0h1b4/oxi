@@ -16,6 +16,9 @@ All notable changes are recorded here. oxi uses Semantic Versioning and labels
 
 ### Fixed
 
+- Import vCard e-mail addresses written as grouped properties (`ITEM1.EMAIL`), as
+  Thunderbird and Apple Contacts export them; such contacts were skipped.
+
 - Check IMAP CONDSTORE support before requesting extension-specific SELECT,
   STATUS, or flag synchronization commands, avoiding rejected commands on
   servers without CONDSTORE (reported with QQ Mail in #99).

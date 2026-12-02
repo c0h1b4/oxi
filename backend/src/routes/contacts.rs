@@ -438,6 +438,9 @@ fn parse_vcards(data: &str) -> Vec<ParsedVCard> {
             } else {
                 raw_key
             };
+            // Strip a property group (RFC 6350 section 3.3), e.g. ITEM1.EMAIL -> EMAIL,
+            // as written by Thunderbird and Apple Contacts.
+            let field = field.rsplit('.').next().unwrap_or(field);
             (field.to_uppercase(), value.to_string())
         } else {
             continue;
@@ -665,4 +668,23 @@ pub async fn import_contacts_handler(
         skipped,
     })
     .into_response())
+}
+
+#[cfg(test)]
+mod vcard_tests {
+    use super::parse_vcards;
+
+    #[test]
+    fn reads_grouped_properties_as_written_by_thunderbird() {
+        let vcf = "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Example Bookshop\r\nN:Bookshop;Example;;;\r\nITEM1.EMAIL;TYPE=INTERNET:orders@bookshop.example\r\nITEM1.X-ABLABEL:\r\nEND:VCARD\r\n\
+                   BEGIN:VCARD\r\nVERSION:3.0\r\nITEM1.EMAIL;TYPE=INTERNET:12345@mail.example\r\nEND:VCARD\r\n\
+                   BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Plain\r\nEMAIL:plain@example.com\r\nEND:VCARD\r\n";
+        let cards = parse_vcards(vcf);
+        assert_eq!(cards.len(), 3);
+        assert_eq!(cards[0].name, "Example Bookshop");
+        assert_eq!(cards[0].email, "orders@bookshop.example");
+        assert_eq!(cards[1].email, "12345@mail.example");
+        assert_eq!(cards[1].name, "");
+        assert_eq!(cards[2].email, "plain@example.com");
+    }
 }
