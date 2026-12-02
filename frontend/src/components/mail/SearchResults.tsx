@@ -7,6 +7,7 @@ import { ArrowDown, ArrowUp, Loader2, Paperclip, X } from "lucide-react";
 import { useLocale } from "@/hooks/useI18n";
 import { formatListDate } from "@/lib/i18n/format";
 import { cn } from "@/lib/utils";
+import { decodeImapUtf7 } from "@/lib/imapUtf7";
 import { useUiStore } from "@/stores/useUiStore";
 import { useSearch } from "@/hooks/useSearch";
 import {
@@ -63,7 +64,7 @@ function SearchResultRow({
           {sender}
         </span>
         <span className="max-w-20 shrink-0 truncate rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-          {result.folder}
+          {decodeImapUtf7(result.folder)}
         </span>
         <span className={cn("shrink-0 text-xs", isFlagged ? "text-primary" : "text-muted-foreground")}>
           {formattedDate}
