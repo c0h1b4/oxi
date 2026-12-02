@@ -558,7 +558,14 @@ pub async fn get_message(
 
     // Treat a cache hit with missing attachments_json as stale (pre-V006 cache).
     // Re-fetch from IMAP so attachments and inline images are properly resolved.
-    let usable_cache = cached_body.filter(|c| c.attachments_json.is_some());
+    // The same for a cache the deep indexer wrote before it shared
+    // `prepare_body_for_cache` (raw attachment data instead of metadata, cid:
+    // images unresolved).
+    let usable_cache = cached_body.filter(|c| {
+        c.attachments_json
+            .as_deref()
+            .is_some_and(|j| serde_json::from_str::<Vec<AttachmentMeta>>(j).is_ok())
+    });
     let fetched_body = usable_cache.is_none();
 
     let (body_html, body_text, attachments, raw_headers, email_theme) = if let Some(cached) = usable_cache {
@@ -608,47 +615,8 @@ pub async fn get_message(
                 }
             })?;
 
-        // Use HTML directly (frontend sandbox handles security).
-        let sanitized_html = body.text_html.clone();
-
-        let attachment_meta: Vec<AttachmentMeta> = body
-            .attachments
-            .iter()
-            .enumerate()
-            .map(|(i, a)| AttachmentMeta {
-                id: i.to_string(),
-                filename: a.filename.clone(),
-                content_type: preview_content_type(&a.content_type, a.filename.as_deref(), &a.data),
-                size: a.size,
-                content_id: a.content_id.clone(),
-            })
-            .collect();
-
-        // Rewrite cid: URLs in the HTML to inline data URIs so the
-        // sandboxed iframe can display embedded images without needing
-        // network access.
-        let resolved_html = sanitized_html.map(|mut html| {
-            for att in &body.attachments {
-                if let Some(ref cid) = att.content_id {
-                    let cid_url = format!("cid:{cid}");
-                    if html.contains(&cid_url) {
-                        use base64::Engine;
-                        let b64 = base64::engine::general_purpose::STANDARD.encode(&att.data);
-                        let data_uri = format!("data:{};base64,{}", att.content_type, b64);
-                        html = html.replace(&cid_url, &data_uri);
-                    }
-                }
-            }
-            html
-        });
-
-        // Serialize attachment metadata for caching.
-        let att_json = serde_json::to_string(&attachment_meta).ok();
-
-        let detected_theme = resolved_html
-            .as_ref()
-            .and_then(|h| email_theme::detect_email_theme(h))
-            .map(|t| t.as_i32());
+        let PreparedBody { html: resolved_html, attachments: attachment_meta, attachments_json: att_json, email_theme: detected_theme } =
+            prepare_body_for_cache(&body);
 
         db::messages::cache_message_body(
             &conn,
@@ -1026,6 +994,87 @@ fn preview_content_type(content_type: &str, filename: Option<&str>, data: &[u8])
         "application/pdf".to_string()
     } else {
         content_type.to_string()
+    }
+}
+
+/// A fetched body in the form it is cached in: cid: images inlined as data URIs,
+/// attachment metadata (not data), and the detected email theme.
+pub(crate) struct PreparedBody {
+    pub(crate) html: Option<String>,
+    pub(crate) attachments: Vec<AttachmentMeta>,
+    pub(crate) attachments_json: Option<String>,
+    pub(crate) email_theme: Option<i32>,
+}
+
+/// Prepare a fetched body for the cache and the client. Used both when a message
+/// is opened and by the sync's deep indexer, so both cache the same thing.
+pub(crate) fn prepare_body_for_cache(body: &crate::imap::types::ImapMessageBody) -> PreparedBody {
+    let attachments: Vec<AttachmentMeta> = body
+        .attachments
+        .iter()
+        .enumerate()
+        .map(|(i, a)| AttachmentMeta {
+            id: i.to_string(),
+            filename: a.filename.clone(),
+            content_type: preview_content_type(&a.content_type, a.filename.as_deref(), &a.data),
+            size: a.size,
+            content_id: a.content_id.clone(),
+        })
+        .collect();
+
+    // Rewrite cid: URLs in the HTML to inline data URIs so the sandboxed iframe
+    // can display embedded images without needing network access.
+    let html = body.text_html.clone().map(|mut html| {
+        for att in &body.attachments {
+            if let Some(ref cid) = att.content_id {
+                let cid_url = format!("cid:{cid}");
+                if html.contains(&cid_url) {
+                    use base64::Engine;
+                    let b64 = base64::engine::general_purpose::STANDARD.encode(&att.data);
+                    let data_uri = format!("data:{};base64,{}", att.content_type, b64);
+                    html = html.replace(&cid_url, &data_uri);
+                }
+            }
+        }
+        html
+    });
+
+    let attachments_json = serde_json::to_string(&attachments).ok();
+    let email_theme = html
+        .as_ref()
+        .and_then(|h| email_theme::detect_email_theme(h))
+        .map(|t| t.as_i32());
+
+    PreparedBody { html, attachments, attachments_json, email_theme }
+}
+
+#[cfg(test)]
+mod prepared_body_tests {
+    use super::AttachmentMeta;
+    use crate::imap::types::{ImapAttachment, ImapMessageBody};
+
+    #[test]
+    fn prepared_body_inlines_cid_images_and_keeps_only_metadata() {
+        let body = ImapMessageBody {
+            uid: 1,
+            text_plain: None,
+            text_html: Some(r#"<p>See:</p><img src="cid:ii_abc">"#.to_string()),
+            attachments: vec![ImapAttachment {
+                filename: Some("shot.png".to_string()),
+                content_type: "image/png".to_string(),
+                size: 3,
+                data: vec![1, 2, 3],
+                content_id: Some("ii_abc".to_string()),
+            }],
+            raw_headers: String::new(),
+        };
+        let p = super::prepare_body_for_cache(&body);
+        assert!(p.html.unwrap().contains(r#"src="data:image/png;base64,AQID""#));
+        let json = p.attachments_json.unwrap();
+        assert!(!json.contains("\"data\""), "attachment bytes must not be cached: {json}");
+        let back: Vec<AttachmentMeta> = serde_json::from_str(&json).unwrap();
+        assert_eq!(back[0].id, "0");
+        assert_eq!(back[0].content_id.as_deref(), Some("ii_abc"));
     }
 }
 
