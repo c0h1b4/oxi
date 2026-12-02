@@ -16,6 +16,11 @@ All notable changes are recorded here. oxi uses Semantic Versioning and labels
 
 ### Fixed
 
+- Keep full-text indexing going: messages in trash, junk and spam (which are never
+  indexed) no longer stay at the head of the queue and stall it, bodies that fail
+  to fetch are skipped for the rest of the cycle, and each sync cycle indexes
+  batches for up to 20 seconds instead of 10 messages.
+
 - Check IMAP CONDSTORE support before requesting extension-specific SELECT,
   STATUS, or flag synchronization commands, avoiding rejected commands on
   servers without CONDSTORE (reported with QQ Mail in #99).

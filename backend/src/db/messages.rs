@@ -426,20 +426,30 @@ pub fn delete_message(conn: &Connection, folder: &str, uid: u32) -> Result<(), S
 }
 
 /// Return `(folder, uid)` pairs for messages that don't have a cached body,
-/// ordered by date_epoch DESC (most recent first), limited to `limit`.
+/// ordered by date_epoch DESC (most recent first), limited to `limit`, skipping
+/// the first `offset` (messages that already failed in this run).
 /// Used by the deep-index background task to know which bodies to fetch.
-pub fn get_unindexed_messages(conn: &Connection, limit: u32) -> Result<Vec<(String, u32)>, String> {
+///
+/// Folders the search index excludes (trash/junk/spam, see
+/// `UserIndex::is_excluded_folder`) are left out: the indexer never caches their
+/// bodies, so returning them would keep the same rows at the head of the queue
+/// forever and stall indexing of everything older.
+pub fn get_unindexed_messages(conn: &Connection, limit: u32, offset: u32) -> Result<Vec<(String, u32)>, String> {
     let mut stmt = conn
         .prepare(
             "SELECT folder, uid FROM messages
              WHERE body_cached = 0
+               AND lower(folder) NOT IN ('trash', 'junk', 'spam')
+               AND lower(folder) NOT LIKE '%/trash'
+               AND lower(folder) NOT LIKE '%/junk'
+               AND lower(folder) NOT LIKE '%/spam'
              ORDER BY date_epoch DESC
-             LIMIT ?1",
+             LIMIT ?1 OFFSET ?2",
         )
         .map_err(|e| format!("Failed to prepare get_unindexed_messages: {e}"))?;
 
     let rows = stmt
-        .query_map(params![limit], |row| {
+        .query_map(params![limit, offset], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, u32>(1)?))
         })
         .map_err(|e| format!("Failed to query unindexed messages: {e}"))?;
@@ -729,6 +739,26 @@ mod tests {
             None,
         )
         .unwrap();
+    }
+
+    #[test]
+    fn unindexed_skips_excluded_folders_and_honours_offset() {
+        let conn = open_test_db();
+        for f in ["INBOX", "Spam", "Trash", "Archive/Junk", "Archive"] {
+            ensure_folder(&conn, f);
+        }
+        // The excluded folders hold the newest mail, which used to block the queue.
+        insert_sample(&conn, "Spam", 1, "2024-01-09T10:00:00Z");
+        insert_sample(&conn, "Trash", 1, "2024-01-08T10:00:00Z");
+        insert_sample(&conn, "Archive/Junk", 1, "2024-01-07T10:00:00Z");
+        insert_sample(&conn, "INBOX", 1, "2024-01-03T10:00:00Z");
+        insert_sample(&conn, "Archive", 1, "2024-01-02T10:00:00Z");
+
+        let all = get_unindexed_messages(&conn, 10, 0).unwrap();
+        assert_eq!(all, vec![("INBOX".to_string(), 1), ("Archive".to_string(), 1)]);
+
+        let after_one_failure = get_unindexed_messages(&conn, 10, 1).unwrap();
+        assert_eq!(after_one_failure, vec![("Archive".to_string(), 1)]);
     }
 
     #[test]

@@ -6,7 +6,6 @@ use crate::db;
 use crate::email_theme;
 use crate::imap::client::{ImapClient, ImapCredentials};
 use crate::realtime::events::{EventBus, MailEvent};
-use crate::search::engine::UserIndex;
 use crate::search::engine::{IndexableMessage, SearchEngine};
 
 /// How often to run a sync check (seconds).
@@ -176,8 +175,13 @@ async fn run_sync(
     Ok(())
 }
 
-/// Batch size for deep indexing per sync cycle.
-const DEEP_INDEX_BATCH: u32 = 10;
+/// Batch size for one deep-index query.
+const DEEP_INDEX_BATCH: u32 = 50;
+
+/// How long one sync cycle may spend on deep indexing. Batches are fetched until
+/// this runs out, so a large mailbox is indexed in hours rather than days, while
+/// the cycle stays well inside the sync interval.
+const DEEP_INDEX_BUDGET: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// If the `deep_index` preference is enabled, fetch bodies for messages that
 /// don't have a cached body yet, cache them, and re-index with body text.
@@ -189,79 +193,89 @@ async fn index_message_bodies(
     search_engine: Arc<SearchEngine>,
 ) -> Result<(), String> {
     let database = db::pool::UserDb::new(&config.data_dir, user_hash);
-    let unindexed = database
-        .run(|conn| {
-            if !db::display_preferences::get_preferences(conn)?.deep_index {
-                return Ok(Vec::new());
-            }
-            db::messages::get_unindexed_messages(conn, DEEP_INDEX_BATCH)
-        })
+    let enabled = database
+        .run(|conn| Ok(db::display_preferences::get_preferences(conn)?.deep_index))
         .await?;
-
-    if unindexed.is_empty() {
+    if !enabled {
         return Ok(());
     }
 
-    tracing::debug!(count = unindexed.len(), "Deep indexing message bodies");
+    let started = std::time::Instant::now();
+    // Messages whose body could not be fetched in this run stay uncached; skip past
+    // them with an offset so they don't block everything behind them.
+    let mut failed: u32 = 0;
+    let mut indexed: usize = 0;
 
-    for (folder, uid) in &unindexed {
-        if UserIndex::is_excluded_folder(folder) {
-            continue;
+    while started.elapsed() < DEEP_INDEX_BUDGET {
+        let unindexed = database
+            .run(move |conn| db::messages::get_unindexed_messages(conn, DEEP_INDEX_BATCH, failed))
+            .await?;
+        if unindexed.is_empty() {
+            break;
         }
 
-        let body = match imap_client.fetch_body(creds, folder, *uid).await {
-            Ok(b) => b,
-            Err(e) => {
-                tracing::debug!(folder = %folder, uid = uid, error = %e, "Deep index: failed to fetch body");
-                continue;
+        for (folder, uid) in &unindexed {
+            if started.elapsed() >= DEEP_INDEX_BUDGET {
+                break;
             }
-        };
-
-        let folder = folder.clone();
-        let uid = *uid;
-        let engine = search_engine.clone();
-        let hash = user_hash.to_owned();
-        database
-            .run(move |conn| {
-                let att_json = serde_json::to_string(&body.attachments).ok();
-                let detected_theme = body
-                    .text_html
-                    .as_ref()
-                    .and_then(|h| email_theme::detect_email_theme(h))
-                    .map(|t| t.as_i32());
-                db::messages::cache_message_body(
-                    conn,
-                    &folder,
-                    uid,
-                    body.text_html.as_deref(),
-                    body.text_plain.as_deref(),
-                    att_json.as_deref(),
-                    Some(&body.raw_headers),
-                    detected_theme,
-                )?;
-                if let Some(text) = body.text_plain
-                    && let Some(msg) = db::messages::get_single_message(conn, &folder, uid)?
-                {
-                    engine
-                        .open_user_index(&hash)?
-                        .index_message(&IndexableMessage {
-                            uid: msg.uid,
-                            folder: msg.folder,
-                            subject: msg.subject,
-                            from_address: msg.from_address,
-                            from_name: msg.from_name,
-                            to_addresses: msg.to_addresses,
-                            body_text: text,
-                            date_epoch: db::messages::parse_date_to_epoch_public(&msg.date),
-                            has_attachments: msg.has_attachments,
-                        })?;
+            let body = match imap_client.fetch_body(creds, folder, *uid).await {
+                Ok(b) => b,
+                Err(e) => {
+                    tracing::debug!(folder = %folder, uid = uid, error = %e, "Deep index: failed to fetch body");
+                    failed += 1;
+                    continue;
                 }
-                Ok(())
-            })
-            .await?;
+            };
+
+            let folder = folder.clone();
+            let uid = *uid;
+            let engine = search_engine.clone();
+            let hash = user_hash.to_owned();
+            database
+                .run(move |conn| {
+                    let att_json = serde_json::to_string(&body.attachments).ok();
+                    let detected_theme = body
+                        .text_html
+                        .as_ref()
+                        .and_then(|h| email_theme::detect_email_theme(h))
+                        .map(|t| t.as_i32());
+                    db::messages::cache_message_body(
+                        conn,
+                        &folder,
+                        uid,
+                        body.text_html.as_deref(),
+                        body.text_plain.as_deref(),
+                        att_json.as_deref(),
+                        Some(&body.raw_headers),
+                        detected_theme,
+                    )?;
+                    if let Some(text) = body.text_plain
+                        && let Some(msg) = db::messages::get_single_message(conn, &folder, uid)?
+                    {
+                        engine
+                            .open_user_index(&hash)?
+                            .index_message(&IndexableMessage {
+                                uid: msg.uid,
+                                folder: msg.folder,
+                                subject: msg.subject,
+                                from_address: msg.from_address,
+                                from_name: msg.from_name,
+                                to_addresses: msg.to_addresses,
+                                body_text: text,
+                                date_epoch: db::messages::parse_date_to_epoch_public(&msg.date),
+                                has_attachments: msg.has_attachments,
+                            })?;
+                    }
+                    Ok(())
+                })
+                .await?;
+            indexed += 1;
+        }
     }
 
-    tracing::debug!(count = unindexed.len(), "Deep index batch complete");
+    if indexed > 0 || failed > 0 {
+        tracing::debug!(indexed, failed, elapsed_ms = started.elapsed().as_millis() as u64, "Deep index cycle");
+    }
     Ok(())
 }
 
