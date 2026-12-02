@@ -51,6 +51,21 @@ function stripRemoteResources(html: string): { cleaned: string; hasRemote: boole
   return { cleaned, hasRemote };
 }
 
+/**
+ * The background colour a stylesheet gives the page as a whole: from a rule
+ * whose selector is the body, html or an outer wrapper. Null if there is none.
+ */
+export function pageBackground(css: string): string | null {
+  const rule = /([^{}]+)\{([^{}]*)\}/g;
+  for (const m of css.matchAll(rule)) {
+    const selector = m[1].trim();
+    if (!/(^|[\s,>])(html|body)\b|\.body\b|wrapper|container|\bmain\b/i.test(selector)) continue;
+    const bg = m[2].match(/background(?:-color)?\s*:\s*(#[0-9a-fA-F]{3,8}|rgba?\([^)]+\))/i);
+    if (bg) return bg[1].trim();
+  }
+  return null;
+}
+
 /** Check if HTML contains any remote resource URLs (http/https). */
 export function hasRemoteResources(html: string | null): boolean {
   if (!html) return false;
@@ -306,9 +321,10 @@ export function EmailRenderer({
       // Try to extract the email's dark body background from the injected CSS for padding matching.
       // Fall back to app theme colors.
       if (isDark && adaptiveDarkCSS) {
-        // Look for the first background color in the adaptive dark CSS rules
-        const darkBgMatch = adaptiveDarkCSS.match(/background(?:-color)?\s*:\s*(#[0-9a-fA-F]{3,8}|rgb\([^)]+\))/i);
-        iframeBg = darkBgMatch ? darkBgMatch[1].trim() : appDarkBg;
+        // Use a background from a rule for the page itself (body, html or a
+        // wrapper), not just the first one found: a button's (e.g. Google
+        // Calendar's light blue "Join" button) painted the whole message.
+        iframeBg = pageBackground(adaptiveDarkCSS) ?? appDarkBg;
       } else {
         iframeBg = isDark ? appDarkBg : appLightBg;
       }
