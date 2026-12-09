@@ -117,6 +117,7 @@ export function ComposeDialog() {
   const [aiSuggestions, setAiSuggestions] = useState<AiSuggestion[]>([]);
   const [showAiPanel, setShowAiPanel] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
+  const [aiLanguage, setAiLanguage] = useState("auto");
 
   // Reset the AI assistant state when the compose dialog opens/closes.
   // Render-phase reset (React's recommended way to reset state when a value
@@ -127,6 +128,7 @@ export function ComposeDialog() {
     setShowAiPanel(false);
     setAiSuggestions([]);
     setAiError(null);
+    setAiLanguage("auto");
   }
 
   const dragCounterRef = useRef(0);
@@ -545,27 +547,45 @@ export function ComposeDialog() {
     setIsHtml(!isHtml);
   }, [isHtml, body, signatureHtml, setField, setIsHtml, setEditingHtmlSource]);
 
-  // Request AI reply suggestions for the email being replied to / forwarded.
-  const handleAiSuggest = useCallback(() => {
-    if (!replyContext) return;
-    setShowAiPanel(true);
-    setAiError(null);
-    setAiSuggestions([]);
-    suggestionsMutation.mutate(
-      {
-        originalText: replyContext.originalText,
-        subject: replyContext.subject,
-        sender: replyContext.sender,
-      },
-      {
-        onSuccess: (data) => setAiSuggestions(data.suggestions),
-        onError: (error) => {
-          setAiError(error.message);
-          setAiSuggestions([]);
+  // Request AI reply suggestions for the email being replied to / forwarded,
+  // in the given target language.
+  const requestSuggestions = useCallback(
+    (language: string) => {
+      if (!replyContext) return;
+      setShowAiPanel(true);
+      setAiError(null);
+      setAiSuggestions([]);
+      suggestionsMutation.mutate(
+        {
+          originalText: replyContext.originalText,
+          subject: replyContext.subject,
+          sender: replyContext.sender,
+          language,
         },
-      }
-    );
-  }, [replyContext, suggestionsMutation]);
+        {
+          onSuccess: (data) => setAiSuggestions(data.suggestions),
+          onError: (error) => {
+            setAiError(error.message);
+            setAiSuggestions([]);
+          },
+        }
+      );
+    },
+    [replyContext, suggestionsMutation]
+  );
+
+  const handleAiSuggest = useCallback(() => {
+    requestSuggestions(aiLanguage);
+  }, [requestSuggestions, aiLanguage]);
+
+  // Changing the language re-generates the suggestions in that language.
+  const handleLanguageChange = useCallback(
+    (language: string) => {
+      setAiLanguage(language);
+      requestSuggestions(language);
+    },
+    [requestSuggestions]
+  );
 
   // Insert a chosen suggestion at the top of the message body (above the quote).
   const handleInsertSuggestion = useCallback(
@@ -814,18 +834,36 @@ export function ComposeDialog() {
               {/* AI reply suggestions */}
               {showAiPanel && (
                 <div className="shrink-0 border-b border-border bg-accent/30 px-4 py-3">
-                  <div className="mb-2 flex items-center justify-between">
+                  <div className="mb-2 flex items-center justify-between gap-2">
                     <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
                       <Sparkles className="size-3.5" />
                       Variante de răspuns AI
                     </span>
-                    <button
-                      onClick={() => setShowAiPanel(false)}
-                      className="rounded p-0.5 text-muted-foreground hover:text-foreground"
-                      title="Închide"
-                    >
-                      <X className="size-3.5" />
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <select
+                        value={aiLanguage}
+                        onChange={(e) => handleLanguageChange(e.target.value)}
+                        disabled={suggestionsMutation.isPending}
+                        className="rounded-md border border-border bg-background px-2 py-1 text-xs outline-none disabled:opacity-50"
+                        title="Limba răspunsurilor generate"
+                      >
+                        <option value="auto">Auto</option>
+                        <option value="en">English</option>
+                        <option value="ro">Română</option>
+                        <option value="zh">中文</option>
+                        <option value="fr">Français</option>
+                        <option value="de">Deutsch</option>
+                        <option value="es">Español</option>
+                        <option value="it">Italiano</option>
+                      </select>
+                      <button
+                        onClick={() => setShowAiPanel(false)}
+                        className="rounded p-0.5 text-muted-foreground hover:text-foreground"
+                        title="Închide"
+                      >
+                        <X className="size-3.5" />
+                      </button>
+                    </div>
                   </div>
                   {suggestionsMutation.isPending ? (
                     <div className="flex items-center gap-2 py-2 text-sm text-muted-foreground">

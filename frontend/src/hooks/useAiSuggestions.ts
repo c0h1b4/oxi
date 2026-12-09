@@ -13,6 +13,8 @@ interface ReplySuggestionsParams {
   subject: string;
   sender: string;
   instruction?: string;
+  /** Target language code ("auto", "en", "ro", "zh", "fr", "de", "es", "it"). */
+  language?: string;
 }
 
 interface ReplySuggestionsResponse {
@@ -28,6 +30,7 @@ export function useReplySuggestions() {
         subject: params.subject,
         sender: params.sender,
         instruction: params.instruction ?? "",
+        language: params.language ?? "auto",
       }),
   });
 }

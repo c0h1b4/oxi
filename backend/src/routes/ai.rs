@@ -27,14 +27,36 @@ const STYLES: [(&str, &str); 3] = [
     ),
 ];
 
-const REPLY_SYSTEM_PROMPT: &str = "Redactezi răspunsuri la emailuri în numele utilizatorului. \
-Scrie în aceeași limbă ca emailul primit. \
+/// Maps a language code to the instruction telling the model which language to
+/// write the reply in. `"auto"` (or any unknown value) means "same as email".
+fn language_instruction(language: &str) -> &'static str {
+    match language.trim() {
+        "en" => "Scrie răspunsul exclusiv în limba engleză.",
+        "ro" => "Scrie răspunsul exclusiv în limba română.",
+        "zh" => "Scrie răspunsul exclusiv în limba chineză (simplă).",
+        "fr" => "Scrie răspunsul exclusiv în limba franceză.",
+        "de" => "Scrie răspunsul exclusiv în limba germană.",
+        "es" => "Scrie răspunsul exclusiv în limba spaniolă.",
+        "it" => "Scrie răspunsul exclusiv în limba italiană.",
+        _ => "Scrie răspunsul în aceeași limbă ca emailul primit.",
+    }
+}
+
+/// Builds the system prompt for the given target language.
+fn build_system_prompt(language: &str) -> String {
+    // Kept in a variable so its braces aren't treated as format! placeholders.
+    let json_example = r#"{"replies": ["text 1", "text 2", "text 3"]}"#;
+    format!(
+        "Redactezi răspunsuri la emailuri în numele utilizatorului. {} \
 Tonul este firesc, politicos și concis. \
+Formatul: începe cu o formulă de adresare (salutul) scrisă pe rândul întâi, singură; apoi lasă un rând gol și abia apoi scrie corpul mesajului. \
 Nu inventa fapte, sume, date sau angajamente care nu apar în email. \
 Nu include subiectul, citarea mesajului original sau explicații și nu folosi markdown. \
-Răspunde exclusiv cu un obiect JSON valid de forma \
-{\"replies\": [\"text 1\", \"text 2\", \"text 3\"]}, \
-cu exact câte variante sunt cerute, în ordinea cerută.";
+Răspunde exclusiv cu un obiect JSON valid de forma {}, cu exact câte variante sunt cerute, în ordinea cerută.",
+        language_instruction(language),
+        json_example
+    )
+}
 
 #[derive(Debug, Deserialize)]
 pub struct ReplySuggestionsRequest {
@@ -47,6 +69,10 @@ pub struct ReplySuggestionsRequest {
     /// Optional user guidance for the reply (e.g. "acceptă propunerea").
     #[serde(default)]
     pub instruction: Option<String>,
+    /// Target language code: "auto", "en", "ro", "zh", "fr", "de", "es", "it".
+    /// Defaults to "auto" (same language as the email).
+    #[serde(default)]
+    pub language: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -104,7 +130,10 @@ pub async fn reply_suggestions_handler(
     let body = serde_json::json!({
         "model": model,
         "messages": [
-            {"role": "system", "content": REPLY_SYSTEM_PROMPT},
+            {
+                "role": "system",
+                "content": build_system_prompt(req.language.as_deref().unwrap_or("auto")),
+            },
             {"role": "user", "content": user_prompt},
         ],
         "temperature": 0.5,
@@ -308,6 +337,19 @@ mod tests {
         assert!(prompt.contains("Detaliat"));
     }
 
+    #[test]
+    fn build_system_prompt_sets_language_and_greeting_format() {
+        // A specific language is injected into the prompt.
+        let en = build_system_prompt("en");
+        assert!(en.contains("engleză"));
+        // The greeting-on-its-own-line format is requested.
+        assert!(en.contains("rândul întâi, singură"));
+        // "auto" (and unknown codes) fall back to "same language as the email".
+        let auto = build_system_prompt("auto");
+        assert!(auto.contains("aceeași limbă ca emailul primit"));
+        assert!(!auto.contains("engleză"));
+    }
+
     /// Starts a minimal mock OpenAI-compatible server that returns a fixed
     /// chat-completions response wrapping `replies`. Returns the base URL.
     fn spawn_mock_ai_server(replies: &[&str]) -> String {
@@ -404,6 +446,7 @@ mod tests {
             subject: "Document".to_string(),
             sender: "ana@example.com".to_string(),
             instruction: None,
+            language: None,
         };
 
         let result = reply_suggestions_handler(Extension(config), Json(req)).await;
