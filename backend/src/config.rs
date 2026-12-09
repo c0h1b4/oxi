@@ -71,6 +71,19 @@ pub struct AppConfig {
     /// Comma-separated list of trusted proxy IPs or CIDR ranges that are allowed to set X-Forwarded-For.
     #[serde(default)]
     pub trusted_proxies: Option<String>,
+
+    /// Base URL of an OpenAI-compatible AI API (e.g. "http://host:8000/v1").
+    /// When unset, the AI reply assistant is disabled.
+    #[serde(default)]
+    pub ai_api_url: Option<String>,
+
+    /// Optional API key (Bearer token) for the AI API.
+    #[serde(default)]
+    pub ai_api_key: Option<String>,
+
+    /// Model name used for AI suggestions (e.g. "qwen3.5-9b").
+    #[serde(default)]
+    pub ai_model: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

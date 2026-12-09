@@ -22,6 +22,7 @@ import {
   FileCode,
   Code,
   PenLine,
+  Sparkles,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -47,6 +48,7 @@ import {
   countRecipients,
   formatFileSize,
   stripHtml,
+  textToHtml,
   generateId,
   inlineImagesToCid,
   DiscardAlertDialog,
@@ -54,6 +56,7 @@ import {
 } from "./ComposeDialog/index";
 import { RecipientInput } from "./ComposeDialog/RecipientInput";
 import { SubjectInput } from "./ComposeDialog/SubjectInput";
+import { useReplySuggestions, type AiSuggestion } from "@/hooks/useAiSuggestions";
 import dynamic from "next/dynamic";
 
 const RichTextEditor = dynamic(
@@ -82,6 +85,7 @@ export function ComposeDialog() {
     signatureHtml,
     signatureEnabled,
     signatureInitialized,
+    replyContext,
     closeCompose,
     setField,
     setShowCc,
@@ -103,12 +107,28 @@ export function ComposeDialog() {
   const uploadMutation = useUploadAttachment();
   const deleteMutation = useDeleteAttachment();
   const deleteDraftMutation = useDeleteDraft();
+  const suggestionsMutation = useReplySuggestions();
   const { data: identities } = useIdentities();
   const [draftSaved, setDraftSaved] = useState(false);
   const [showDiscardAlert, setShowDiscardAlert] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [previewAttId, setPreviewAttId] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [aiSuggestions, setAiSuggestions] = useState<AiSuggestion[]>([]);
+  const [showAiPanel, setShowAiPanel] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+
+  // Reset the AI assistant state when the compose dialog opens/closes.
+  // Render-phase reset (React's recommended way to reset state when a value
+  // changes), which avoids calling setState inside an effect.
+  const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
+  if (prevIsOpen !== isOpen) {
+    setPrevIsOpen(isOpen);
+    setShowAiPanel(false);
+    setAiSuggestions([]);
+    setAiError(null);
+  }
+
   const dragCounterRef = useRef(0);
   const toInputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -525,6 +545,41 @@ export function ComposeDialog() {
     setIsHtml(!isHtml);
   }, [isHtml, body, signatureHtml, setField, setIsHtml, setEditingHtmlSource]);
 
+  // Request AI reply suggestions for the email being replied to / forwarded.
+  const handleAiSuggest = useCallback(() => {
+    if (!replyContext) return;
+    setShowAiPanel(true);
+    setAiError(null);
+    setAiSuggestions([]);
+    suggestionsMutation.mutate(
+      {
+        originalText: replyContext.originalText,
+        subject: replyContext.subject,
+        sender: replyContext.sender,
+      },
+      {
+        onSuccess: (data) => setAiSuggestions(data.suggestions),
+        onError: (error) => {
+          setAiError(error.message);
+          setAiSuggestions([]);
+        },
+      }
+    );
+  }, [replyContext, suggestionsMutation]);
+
+  // Insert a chosen suggestion at the top of the message body (above the quote).
+  const handleInsertSuggestion = useCallback(
+    (text: string) => {
+      if (isHtml) {
+        setField("body", textToHtml(text) + body);
+      } else {
+        setField("body", `${text}\n\n${body}`);
+      }
+      setShowAiPanel(false);
+    },
+    [isHtml, body, setField]
+  );
+
   const previewAttachment = previewAttId
     ? attachments.find((a) => a.id === previewAttId)
     : null;
@@ -756,6 +811,55 @@ export function ComposeDialog() {
                 </div>
               )}
 
+              {/* AI reply suggestions */}
+              {showAiPanel && (
+                <div className="shrink-0 border-b border-border bg-accent/30 px-4 py-3">
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                      <Sparkles className="size-3.5" />
+                      Variante de răspuns AI
+                    </span>
+                    <button
+                      onClick={() => setShowAiPanel(false)}
+                      className="rounded p-0.5 text-muted-foreground hover:text-foreground"
+                      title="Închide"
+                    >
+                      <X className="size-3.5" />
+                    </button>
+                  </div>
+                  {suggestionsMutation.isPending ? (
+                    <div className="flex items-center gap-2 py-2 text-sm text-muted-foreground">
+                      <Loader2 className="size-4 animate-spin" />
+                      Se generează variantele de răspuns…
+                    </div>
+                  ) : aiError ? (
+                    <div className="py-2 text-sm text-destructive">{aiError}</div>
+                  ) : aiSuggestions.length === 0 ? (
+                    <div className="py-2 text-sm text-muted-foreground">
+                      Nicio variantă generată.
+                    </div>
+                  ) : (
+                    <div className="flex max-h-[40vh] flex-col gap-2 overflow-auto">
+                      {aiSuggestions.map((suggestion, index) => (
+                        <button
+                          key={index}
+                          onClick={() => handleInsertSuggestion(suggestion.text)}
+                          className="rounded-lg border border-border bg-background px-3 py-2 text-left text-sm transition-colors hover:border-primary hover:bg-accent"
+                          title="Click pentru a insera în mesaj, apoi poți edita"
+                        >
+                          <span className="mb-1 block text-xs font-semibold text-primary">
+                            {suggestion.label}
+                          </span>
+                          <span className="whitespace-pre-wrap text-foreground">
+                            {suggestion.text}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Body */}
               {isHtml && editingHtmlSource && (
                 <p id="html-source-hint" className="shrink-0 px-4 pt-3 text-xs text-muted-foreground">
@@ -838,6 +942,20 @@ export function ComposeDialog() {
                     </>
                   )}
                 </button>
+                {replyContext && (
+                  <button
+                    onClick={handleAiSuggest}
+                    disabled={suggestionsMutation.isPending}
+                    className="rounded-lg p-2 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
+                    title="Variante de răspuns AI"
+                  >
+                    {suggestionsMutation.isPending ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : (
+                      <Sparkles className="size-4" />
+                    )}
+                  </button>
+                )}
                 <button
                   onClick={handleAttachFiles}
                   disabled={uploadMutation.isPending}

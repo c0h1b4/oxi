@@ -80,6 +80,9 @@ mod tests {
             serve_static: true,
             cors_origin: None,
             trusted_proxies: None,
+            ai_api_url: None,
+            ai_api_key: None,
+            ai_model: None,
         })
     }
 

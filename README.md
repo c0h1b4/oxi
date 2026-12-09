@@ -197,6 +197,9 @@ All configuration is via environment variables:
 | `STATIC_DIR` | `./static` | Frontend static files directory |
 | `ENVIRONMENT` | `development` | Runtime environment |
 | `BASE_PATH` | empty (root) | Runtime URL prefix for Docker images (e.g. `/mail` or `/apps/mail`); fixed-prefix custom builds must match their frontend |
+| `AI_API_URL` | — | OpenAI-compatible API base URL for the reply assistant (e.g. `http://host:8000/v1`); unset disables it |
+| `AI_API_KEY` | — | Optional Bearer token for the AI API |
+| `AI_MODEL` | — | Model name used for AI reply suggestions (e.g. `qwen3.5-9b`) |
 | `RUST_LOG` | `info` | Log level filter |
 
 ## Architecture

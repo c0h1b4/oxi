@@ -1,3 +1,4 @@
+pub mod ai;
 pub mod attachments;
 pub mod auth;
 pub mod calendar;
@@ -282,6 +283,10 @@ pub fn create_router(
             get(attachments::get_attachment_content),
         )
         .route("/search", get(search::search_messages))
+        .route(
+            "/ai/reply-suggestions",
+            post(ai::reply_suggestions_handler),
+        )
         .route(
             "/contact-groups",
             get(contact_groups::list_groups_handler).post(contact_groups::create_group_handler),

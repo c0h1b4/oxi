@@ -14,12 +14,27 @@ export interface ReplyParams {
   references: string | null;
   fromIdentityId?: number | null;
   isHtml?: boolean;
+  /** Plain-text content of the original email (for the AI reply assistant). */
+  originalText?: string;
+  /** Sender of the original email (for the AI reply assistant). */
+  originalSender?: string;
 }
 
 export interface ForwardParams {
   subject: string;
   body: string;
   isHtml?: boolean;
+  /** Plain-text content of the forwarded email (for the AI reply assistant). */
+  originalText?: string;
+  /** Sender of the forwarded email (for the AI reply assistant). */
+  originalSender?: string;
+}
+
+/** Context about the email being replied to / forwarded, used by the AI assistant. */
+export interface ReplyContext {
+  originalText: string;
+  sender: string;
+  subject: string;
 }
 
 export interface DraftResumeParams {
@@ -62,6 +77,8 @@ interface ComposeState {
   signatureEnabled: boolean;
   signatureInitialized: boolean;
   initializeSignature: (identities: Identity[]) => void;
+  /** Original email context when replying/forwarding; null for a brand-new message. */
+  replyContext: ReplyContext | null;
 
   openCompose: () => void;
   openReply: (params: ReplyParams) => void;
@@ -188,7 +205,20 @@ const initialState = {
   signatureHtml: "",
   signatureEnabled: true,
   signatureInitialized: false,
+  replyContext: null as ReplyContext | null,
 };
+
+/** Builds the AI reply context from reply/forward params (null when no original text). */
+function buildReplyContext(
+  params: { originalText?: string; originalSender?: string; to?: string; subject?: string },
+): ReplyContext | null {
+  if (!params.originalText) return null;
+  return {
+    originalText: params.originalText,
+    sender: params.originalSender ?? params.to ?? "",
+    subject: params.subject ?? "",
+  };
+}
 
 export const useComposeStore = create<ComposeState>((set) => ({
   ...initialState,
@@ -212,6 +242,7 @@ export const useComposeStore = create<ComposeState>((set) => ({
       showCc: params.cc.length > 0,
       fromIdentityId: params.fromIdentityId ?? null,
       isHtml: params.isHtml ?? true,
+      replyContext: buildReplyContext(params),
     }),
 
   openForward: (params) =>
@@ -221,6 +252,7 @@ export const useComposeStore = create<ComposeState>((set) => ({
       subject: params.subject,
       body: params.body,
       isHtml: params.isHtml ?? true,
+      replyContext: buildReplyContext(params),
     }),
 
   openDraft: (params) =>
