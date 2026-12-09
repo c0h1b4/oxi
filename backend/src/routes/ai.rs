@@ -110,6 +110,10 @@ pub async fn reply_suggestions_handler(
         "temperature": 0.5,
         "stream": false,
         "max_tokens": 2048,
+        // Disable chain-of-thought so thinking models (e.g. Qwen3 on Ollama)
+        // return the reply quickly instead of burning the token budget on
+        // internal reasoning. Endpoints that don't know this field ignore it.
+        "reasoning_effort": "none",
     });
 
     let client = reqwest::Client::builder()
