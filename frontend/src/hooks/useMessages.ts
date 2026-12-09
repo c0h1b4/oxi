@@ -363,7 +363,15 @@ export function useDeleteMessage(options: RemovalOptions = {}) {
  * Prefetch the first page of messages for each folder in the background.
  * This triggers the backend to sync messages from IMAP lazily so folder
  * counts are populated and messages are ready when the user clicks a folder.
+ *
+ * Requests are issued with bounded concurrency: every prefetch makes the
+ * backend open a fresh IMAP connection, and firing dozens of them at once
+ * can overwhelm the IMAP server (timeouts / 503s for everything else,
+ * including opening messages).  Keeping only a few in flight keeps the
+ * background warm-up gentle.
  */
+const PREFETCH_CONCURRENCY = 3;
+
 export function usePrefetchAllFolders(folderNames: string[], activeFolder: string) {
   const queryClient = useQueryClient();
   const prefetched = useRef(false);
@@ -373,17 +381,35 @@ export function usePrefetchAllFolders(folderNames: string[], activeFolder: strin
     prefetched.current = true;
 
     // Prefetch each folder except the active one (already loaded by MessageList).
-    for (const name of folderNames) {
-      if (name === activeFolder) continue;
-      queryClient.prefetchInfiniteQuery({
-        queryKey: ["messages", name],
-        queryFn: () =>
-          apiGet<MessagesResponse>(
-            `/folders/${encodeURIComponent(name)}/messages?page=0&per_page=${PER_PAGE}`,
-          ),
-        initialPageParam: 0,
-      });
-    }
+    const names = folderNames.filter((name) => name !== activeFolder);
+    let index = 0;
+    let active = 0;
+
+    const startNext = () => {
+      while (active < PREFETCH_CONCURRENCY && index < names.length) {
+        const name = names[index];
+        index += 1;
+        active += 1;
+        queryClient
+          .prefetchInfiniteQuery({
+            queryKey: ["messages", name],
+            queryFn: () =>
+              apiGet<MessagesResponse>(
+                `/folders/${encodeURIComponent(name)}/messages?page=0&per_page=${PER_PAGE}`,
+              ),
+            initialPageParam: 0,
+          })
+          .catch(() => {
+            // Prefetch is best-effort; the real fetch happens on folder open.
+          })
+          .finally(() => {
+            active -= 1;
+            startNext();
+          });
+      }
+    };
+
+    startNext();
 
     // Folder counts are updated by WebSocket events and background sync —
     // no need for a timer-based invalidation.
