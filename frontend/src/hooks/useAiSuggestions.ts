@@ -15,6 +15,8 @@ interface ReplySuggestionsParams {
   instruction?: string;
   /** Target language code ("auto", "en", "ro", "zh", "fr", "de", "es", "it"). */
   language?: string;
+  /** Full name of the account holder, appended as a separate last line. */
+  senderName?: string;
 }
 
 interface ReplySuggestionsResponse {
@@ -31,6 +33,7 @@ export function useReplySuggestions() {
         sender: params.sender,
         instruction: params.instruction ?? "",
         language: params.language ?? "auto",
+        sender_name: params.senderName ?? "",
       }),
   });
 }

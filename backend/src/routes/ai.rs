@@ -52,7 +52,8 @@ Tonul este firesc, politicos și concis. \
 Formatul: începe cu o formulă de adresare (salutul) scrisă pe rândul întâi, singură; apoi lasă un rând gol și abia apoi scrie corpul mesajului. \
 Nu inventa fapte, sume, date sau angajamente care nu apar în email. \
 Nu include subiectul, citarea mesajului original sau explicații și nu folosi markdown. \
-Răspunde exclusiv cu un obiect JSON valid de forma {}, cu exact câte variante sunt cerute, în ordinea cerută.",
+Răspunde EXCLUSIV cu un obiect JSON valid de forma {}, cu exact câte variante sunt cerute, în ordinea cerută. \
+Fiecare variantă este un element SEPARET al array-ului replies; nu le concatena și nu le îngloba într-un singur element sau rând.",
         language_instruction(language),
         json_example
     )
@@ -73,6 +74,10 @@ pub struct ReplySuggestionsRequest {
     /// Defaults to "auto" (same language as the email).
     #[serde(default)]
     pub language: Option<String>,
+    /// Full name of the account holder. When provided, it is appended as a
+    /// separate last line to every generated reply variant.
+    #[serde(default)]
+    pub sender_name: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -189,11 +194,23 @@ pub async fn reply_suggestions_handler(
         .and_then(|v| v.as_str())
         .unwrap_or("");
 
-    let replies = parse_replies(&strip_thinking(content), STYLES.len());
+    let mut replies = parse_replies(&strip_thinking(content), STYLES.len());
     if replies.is_empty() {
         return Err(AppError::ServiceUnavailable(
             "Modelul nu a returnat niciun răspuns".to_string(),
         ));
+    }
+
+    // Append the account holder's name as a separate last line to each variant.
+    if let Some(name) = req
+        .sender_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        for reply in replies.iter_mut() {
+            *reply = format!("{}\n\n{}", reply.trim_end(), name);
+        }
     }
 
     let suggestions = replies
@@ -252,32 +269,119 @@ fn build_user_prompt(
     prompt
 }
 
-/// Parses the model output into a list of replies. Expects a JSON object with a
-/// `replies` array; falls back to treating the whole text as a single reply.
+/// Extracts trimmed, non-empty strings from a JSON value that is an array of strings.
+fn extract_string_array(value: &serde_json::Value) -> Vec<String> {
+    value
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Finds the first JSON object in `raw` and returns the string array stored under
+/// its `replies` key, or under the first key that holds a string array.
+fn json_object_replies(raw: &str) -> Vec<String> {
+    let (Some(start), Some(end)) = (raw.find('{'), raw.rfind('}')) else {
+        return vec![];
+    };
+    if end <= start {
+        return vec![];
+    }
+    let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&raw[start..=end]) else {
+        return vec![];
+    };
+    if let Some(arr) = parsed.get("replies").map(extract_string_array) {
+        if !arr.is_empty() {
+            return arr;
+        }
+    }
+    parsed
+        .as_object()
+        .and_then(|obj| {
+            obj.values().find_map(|v| {
+                let arr = extract_string_array(v);
+                if arr.is_empty() {
+                    None
+                } else {
+                    Some(arr)
+                }
+            })
+        })
+        .unwrap_or_default()
+}
+
+/// Parses `raw` as a top-level JSON array of strings, if possible.
+fn json_top_level_array(raw: &str) -> Vec<String> {
+    let (Some(start), Some(end)) = (raw.find('['), raw.rfind(']')) else {
+        return vec![];
+    };
+    if end <= start {
+        return vec![];
+    }
+    let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&raw[start..=end]) else {
+        return vec![];
+    };
+    extract_string_array(&parsed)
+}
+
+/// Splits text on one-or-more blank lines, trimming and dropping empty parts.
+fn split_on_blank_lines(text: &str) -> Vec<String> {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let re = RE.get_or_init(|| {
+        regex::Regex::new(r"\n[ \t]*\n").expect("valid blank-line regex")
+    });
+    re.split(text)
+        .map(|part| part.trim().to_string())
+        .filter(|part| !part.is_empty())
+        .collect()
+}
+
+/// Parses the model output into a list of reply variants.
+///
+/// The model is asked for a JSON object `{"replies": [...]}`, but models
+/// occasionally deviate: they may return a top-level array, plain text, or merge
+/// all variants into a single string. We try, in order:
+/// 1. a JSON object with a `replies` (or any string-array) field;
+/// 2. a top-level JSON array of strings;
+/// 3. splitting on blank lines to recover merged variants;
+/// 4. finally, the whole text as a single reply.
+/// Whichever yields at least `count` variants wins.
 fn parse_replies(raw: &str, count: usize) -> Vec<String> {
-    if let Some(start) = raw.find('{')
-        && let Some(end) = raw.rfind('}')
-        && end > start
-        && let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&raw[start..=end])
-        && let Some(replies) = parsed.get("replies").and_then(|r| r.as_array())
-    {
-        let cleaned: Vec<String> = replies
-            .iter()
-            .filter_map(|r| r.as_str())
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .collect();
-        if !cleaned.is_empty() {
-            return cleaned.into_iter().take(count).collect();
+    let mut candidates = json_object_replies(raw);
+    if candidates.is_empty() {
+        candidates = json_top_level_array(raw);
+    }
+
+    // Already enough distinct variants? Use them.
+    if candidates.len() >= count {
+        return candidates.into_iter().take(count).collect();
+    }
+
+    // Otherwise the model likely merged the variants; try to split them back out.
+    let source: Vec<String> = if candidates.is_empty() {
+        vec![raw.trim().to_string()]
+    } else {
+        candidates
+    };
+    let mut recovered: Vec<String> = Vec::new();
+    for chunk in source {
+        if chunk.trim().is_empty() {
+            continue;
+        }
+        let parts = split_on_blank_lines(&chunk);
+        if parts.len() > 1 {
+            recovered.extend(parts);
+        } else {
+            recovered.push(chunk.trim().to_string());
         }
     }
 
-    let text = raw.trim();
-    if text.is_empty() {
-        vec![]
-    } else {
-        vec![text.to_string()]
-    }
+    recovered
 }
 
 /// Strips `` … `` thinking blocks that some models emit.
@@ -319,6 +423,32 @@ mod tests {
     #[test]
     fn parse_replies_returns_empty_for_blank() {
         assert!(parse_replies("   ", 3).is_empty());
+    }
+
+    #[test]
+    fn parse_replies_handles_top_level_array() {
+        let raw = r#"["Varianta unu", "Varianta doi", "Varianta trei"]"#;
+        let replies = parse_replies(raw, 3);
+        assert_eq!(replies.len(), 3);
+        assert_eq!(replies[0], "Varianta unu");
+    }
+
+    #[test]
+    fn parse_replies_splits_merged_variants_on_blank_lines() {
+        // The model collapsed everything into a single JSON element; recover it.
+        let raw = r#"{"replies": ["Varianta unu.\n\nVarianta doi.\n\nVarianta trei."]}"#;
+        let replies = parse_replies(raw, 3);
+        assert_eq!(replies.len(), 3);
+        assert_eq!(replies[0], "Varianta unu.");
+        assert_eq!(replies[2], "Varianta trei.");
+    }
+
+    #[test]
+    fn parse_replies_splits_plain_text_on_blank_lines() {
+        let raw = "Varianta unu.\n\nVarianta doi.\n\nVarianta trei.";
+        let replies = parse_replies(raw, 3);
+        assert_eq!(replies.len(), 3);
+        assert_eq!(replies[1], "Varianta doi.");
     }
 
     #[test]
@@ -447,6 +577,7 @@ mod tests {
             sender: "ana@example.com".to_string(),
             instruction: None,
             language: None,
+            sender_name: Some("Ioan Pop".to_string()),
         };
 
         let result = reply_suggestions_handler(Extension(config), Json(req)).await;
@@ -455,10 +586,11 @@ mod tests {
 
         assert_eq!(suggestions.len(), 3);
         assert_eq!(suggestions[0].label, "Concis");
-        assert_eq!(suggestions[0].text, "Răspuns unu");
+        // The account holder's name is appended as a separate last line.
+        assert_eq!(suggestions[0].text, "Răspuns unu\n\nIoan Pop");
         assert_eq!(suggestions[1].label, "Standard");
-        assert_eq!(suggestions[1].text, "Răspuns doi");
+        assert_eq!(suggestions[1].text, "Răspuns doi\n\nIoan Pop");
         assert_eq!(suggestions[2].label, "Detaliat");
-        assert_eq!(suggestions[2].text, "Răspuns trei");
+        assert_eq!(suggestions[2].text, "Răspuns trei\n\nIoan Pop");
     }
 }

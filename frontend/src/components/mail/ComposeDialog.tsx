@@ -547,6 +547,14 @@ export function ComposeDialog() {
     setIsHtml(!isHtml);
   }, [isHtml, body, signatureHtml, setField, setIsHtml, setEditingHtmlSource]);
 
+  // The account holder's name = the selected identity's display name (with a
+  // fallback to the default/first identity). Appended to each AI suggestion.
+  const senderName =
+    identities?.find((i) => i.id === fromIdentityId)?.display_name ??
+    identities?.find((i) => i.is_default)?.display_name ??
+    identities?.[0]?.display_name ??
+    "";
+
   // Request AI reply suggestions for the email being replied to / forwarded,
   // in the given target language.
   const requestSuggestions = useCallback(
@@ -561,6 +569,7 @@ export function ComposeDialog() {
           subject: replyContext.subject,
           sender: replyContext.sender,
           language,
+          senderName,
         },
         {
           onSuccess: (data) => setAiSuggestions(data.suggestions),
@@ -571,7 +580,7 @@ export function ComposeDialog() {
         }
       );
     },
-    [replyContext, suggestionsMutation]
+    [replyContext, suggestionsMutation, senderName]
   );
 
   const handleAiSuggest = useCallback(() => {
