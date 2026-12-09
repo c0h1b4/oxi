@@ -15,6 +15,9 @@ vi.mock("@/hooks/useCompose", () => ({
   useDeleteDraft: () => ({ mutate: vi.fn() }),
 }));
 vi.mock("@/hooks/useIdentities", () => ({ useIdentities: () => identityQuery }));
+vi.mock("@/hooks/useAiSuggestions", () => ({
+  useReplySuggestions: () => ({ isPending: false, mutate: vi.fn() }),
+}));
 vi.mock("sonner", () => ({ toast: notify }));
 vi.mock("../ComposeDialog/SubjectInput", () => ({ SubjectInput: () => <input aria-label="Subject" /> }));
 vi.mock("../ComposeDialog/RecipientInput", () => ({ RecipientInput: () => <textarea aria-label="Recipients" /> }));

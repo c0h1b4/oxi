@@ -643,6 +643,9 @@ mod tests {
             serve_static: true,
             cors_origin: cors_origin.map(str::to_string),
             trusted_proxies: None,
+            ai_api_url: None,
+            ai_api_key: None,
+            ai_model: None,
         }
     }
 

@@ -5,6 +5,9 @@ import type { Identity } from "@/types/identity";
 const { identityQuery } = vi.hoisted(() => ({ identityQuery: { data: undefined as Identity[] | undefined } }));
 vi.mock("@/hooks/useIdentities", () => ({ useIdentities: () => identityQuery }));
 vi.mock("@/hooks/useSubjectSuggestions", () => ({ useSubjectSuggestions: () => [] }));
+vi.mock("@/hooks/useAiSuggestions", () => ({
+  useReplySuggestions: () => ({ isPending: false, mutate: vi.fn() }),
+}));
 
 vi.mock("@/hooks/useCompose", () => {
   const mutation = () => ({ isPending: false, mutate: vi.fn() });
