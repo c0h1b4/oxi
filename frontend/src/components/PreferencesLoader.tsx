@@ -29,6 +29,7 @@ export function PreferencesLoader() {
   const setComposeFormat = useUiStore((s) => s.setComposeFormat);
   const setAnimationModeState = useUiStore((s) => s.setAnimationModeState);
   const setLocale = useUiStore((s) => s.setLocale);
+  const setMessagesPerPage = useUiStore((s) => s.setMessagesPerPage);
   const theme = useUiStore((s) => s.theme);
 
   useEffect(() => {
@@ -41,6 +42,7 @@ export function PreferencesLoader() {
     setTheme(data.theme);
     if (data.compose_format) setComposeFormat(data.compose_format);
     if (data.language) setLocale(normalizeLocale(data.language));
+    if (data.messages_per_page) setMessagesPerPage(data.messages_per_page);
     const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const motionConfig = resolveMotionConfig(
       data.animation_mode ?? null,
@@ -51,7 +53,7 @@ export function PreferencesLoader() {
       effectiveMode: motionConfig.effectiveMode,
     });
     localStorage.setItem(THEME_STORAGE_KEY, data.theme);
-  }, [data, setDensity, setTheme, setComposeFormat, setAnimationModeState, setLocale]);
+  }, [data, setDensity, setTheme, setComposeFormat, setAnimationModeState, setLocale, setMessagesPerPage]);
 
   useEffect(() => {
     applyTheme(theme);

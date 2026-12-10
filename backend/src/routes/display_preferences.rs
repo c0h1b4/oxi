@@ -14,7 +14,8 @@ fn map_update_error(message: String) -> AppError {
         || message.starts_with("Invalid theme:")
         || message.starts_with("Invalid language:")
         || message.starts_with("Invalid compose_format:")
-        || message.starts_with("Invalid animation_mode:");
+        || message.starts_with("Invalid animation_mode:")
+        || message.starts_with("Invalid messages_per_page:");
 
     if is_invalid_preference {
         AppError::BadRequest(message)
@@ -80,6 +81,9 @@ mod tests {
             serve_static: true,
             cors_origin: None,
             trusted_proxies: None,
+            ai_api_url: None,
+            ai_api_key: None,
+            ai_model: None,
         })
     }
 
@@ -116,6 +120,7 @@ mod tests {
                 compose_format: None,
                 deep_index: None,
                 animation_mode: Some(Some("ultra".to_string())),
+                messages_per_page: None,
             }),
         )
         .await;
@@ -156,6 +161,7 @@ mod tests {
                 compose_format: None,
                 deep_index: None,
                 animation_mode: Some(Some("ultra".to_string())),
+                messages_per_page: None,
             }),
         )
         .await;

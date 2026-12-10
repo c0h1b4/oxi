@@ -46,6 +46,14 @@ import { useIdentities } from "@/hooks/useIdentities";
 import type { Identity } from "@/types/identity";
 import { createFadeSlideVariants, createScaleFadeVariants } from "@/lib/motion/variants";
 import { AnimatedDiv } from "@/lib/motion/AnimatedDiv";
+import { stripHtml } from "./ComposeDialog/utils";
+
+/** Returns the plain-text content of a message, falling back to stripped HTML. */
+function originalPlainText(text: string | null, html: string | null): string {
+  if (text && text.trim()) return text;
+  if (html && html.trim()) return stripHtml(html);
+  return "";
+}
 
 /** Find the identity whose email matches one of the To/CC addresses. */
 function findMatchingIdentity(
@@ -130,6 +138,8 @@ export function MessageActionBar() {
       references: buildReferences(refs, messageId),
       fromIdentityId: matchedId,
       isHtml: hasHtml,
+      originalText: originalPlainText(data.text, data.html),
+      originalSender: data.from_address,
     });
   };
 
@@ -161,6 +171,8 @@ export function MessageActionBar() {
       references: buildReferences(refs, messageId),
       fromIdentityId: matchedId,
       isHtml: hasHtml,
+      originalText: originalPlainText(data.text, data.html),
+      originalSender: data.from_address,
     });
   };
 
@@ -174,6 +186,8 @@ export function MessageActionBar() {
         ? buildForwardBodyHtml(locale, data.html!, data.from_address, data.date, data.subject, toList)
         : buildForwardBody(locale, data.text, data.from_address, data.date, data.subject, toList),
       isHtml: hasHtml,
+      originalText: originalPlainText(data.text, data.html),
+      originalSender: data.from_address,
     });
   };
 

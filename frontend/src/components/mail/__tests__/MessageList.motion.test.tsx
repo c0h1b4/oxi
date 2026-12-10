@@ -66,6 +66,9 @@ const { mockUiState, mockUseMessages, mockDrafts } = vi.hoisted(() => ({
     clearBulkSelection: vi.fn(),
     setReadingPaneVisible: vi.fn(),
     setKeyboardNav: vi.fn(),
+    messagesPage: 0,
+    messagesPerPage: 15,
+    setMessagesPage: vi.fn(),
   },
   mockUseMessages: vi.fn(),
 }));
@@ -154,15 +157,16 @@ function setMessages(uids: number[]) {
   const messages = uids.map((uid) => buildMessage(uid));
   mockUseMessages.mockReturnValue({
     data: {
-      pages: [{ messages, total_count: messages.length, syncing: false }],
+      messages,
+      total_count: messages.length,
+      page: 0,
+      per_page: 15,
+      syncing: false,
     },
     isLoading: false,
     isFetching: false,
     isError: false,
     refetch: vi.fn(),
-    fetchNextPage: vi.fn(),
-    hasNextPage: false,
-    isFetchingNextPage: false,
   });
 }
 

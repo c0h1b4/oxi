@@ -4,7 +4,7 @@ import { useRef, useCallback, useEffect, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { AnimatePresence } from "framer-motion";
 import { AnimatedDiv } from "@/lib/motion/AnimatedDiv";
-import { PenLine, X, PanelRight, Loader2 } from "lucide-react";
+import { PenLine, X, PanelRight, Loader2, ChevronLeft, ChevronRight } from "lucide-react";
 import { useMessages } from "@/hooks/useMessages";
 import { useMessageRemovals } from "@/hooks/pending-message-removals";
 import { useTags, useTagMessages } from "@/hooks/useTags";
@@ -170,6 +170,9 @@ export function MessageList() {
   const toggleBulkSelect = useUiStore((s) => s.toggleBulkSelect);
   const selectAllMessages = useUiStore((s) => s.selectAllMessages);
   const clearBulkSelection = useUiStore((s) => s.clearBulkSelection);
+  const messagesPage = useUiStore((s) => s.messagesPage);
+  const setMessagesPage = useUiStore((s) => s.setMessagesPage);
+  const messagesPerPage = useUiStore((s) => s.messagesPerPage);
   const shouldAnimateRows = effectiveAnimationMode !== "off";
 
   const folderQuery = useMessages(activeFolder);
@@ -184,12 +187,9 @@ export function MessageList() {
   const isFetching = isTagView ? tagQuery.isFetching : folderQuery.isFetching;
   const isError = isTagView ? tagQuery.isError : folderQuery.isError;
   const refetch = isTagView ? tagQuery.refetch : folderQuery.refetch;
-  const fetchNextPage = folderQuery.fetchNextPage;
-  const hasNextPage = isTagView ? false : folderQuery.hasNextPage;
-  const isFetchingNextPage = isTagView ? false : folderQuery.isFetchingNextPage;
 
-  // Flatten all pages into a single array of messages.
-  const folderMessages = data?.pages.flatMap((page) => page.messages) ?? [];
+  // The current page's messages (one page per query, see useMessages).
+  const folderMessages = data?.messages ?? [];
   const tagMessages = isTagView ? (tagQuery.data?.messages ?? []) : [];
   const localDraftMessageIds = new Set(
     showDrafts ? localDrafts?.drafts.map((draft) => draft.imap_message_id) : [],
@@ -200,8 +200,19 @@ export function MessageList() {
   const messages = isTagView ? tagMessages : visibleFolderMessages;
   const totalCount = isTagView
     ? (tagQuery.data?.total_count ?? 0)
-    : (data?.pages[0]?.total_count ?? 0);
-  const isSyncing = isDraftsFolder(activeFolder) ? false : (data?.pages[0]?.syncing ?? false);
+    : (data?.total_count ?? 0);
+  const isSyncing = isDraftsFolder(activeFolder) ? false : (data?.syncing ?? false);
+
+  // Pagination state derived from the current page's response.
+  const totalPages = Math.max(1, Math.ceil(totalCount / messagesPerPage));
+  const rangeStart = totalCount === 0 ? 0 : messagesPage * messagesPerPage + 1;
+  const rangeEnd = Math.min((messagesPage + 1) * messagesPerPage, totalCount);
+
+  // Clamp when the folder shrank (e.g. after deletions) so the list never
+  // sits on a page that no longer exists.
+  if (!isTagView && data && messagesPage > totalPages - 1) {
+    setMessagesPage(totalPages - 1);
+  }
 
   // Resolve tag name for header display.
   const activeTagName = tagsData?.tags.find((t) => t.id === activeTagId)?.name;
@@ -275,15 +286,11 @@ export function MessageList() {
     prevVisibleUidsRef.current = nextVisible;
   }, [messages, virtualItems]);
 
-  const lastItem = virtualItems[virtualItems.length - 1];
-  const lastItemIndex = lastItem?.index;
-
+  // Reset the scroll position when switching pages.
   useEffect(() => {
-    if (lastItemIndex == null) return;
-    if (lastItemIndex >= messages.length - 10 && hasNextPage && !isFetchingNextPage) {
-      fetchNextPage();
-    }
-  }, [lastItemIndex, messages.length, hasNextPage, isFetchingNextPage, fetchNextPage]);
+    const el = parentRef.current;
+    if (el) el.scrollTop = 0;
+  }, [messagesPage]);
 
   // Anchor UID for shift-click range selection.
   const anchorUidRef = useRef<number | null>(null);
@@ -501,11 +508,42 @@ export function MessageList() {
               </AnimatePresence>
             </div>
           )}
-          {isFetchingNextPage && (
-            <div className="flex items-center justify-center py-2">
-              <span className="text-xs text-muted-foreground">Loading more...</span>
-            </div>
-          )}
+        </div>
+      )}
+
+      {/* Pagination controls (folder view) */}
+      {!isTagView && data && totalPages > 1 && (
+        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border px-3 py-1.5">
+          <span className="text-xs text-muted-foreground">
+            {rangeStart}–{rangeEnd} of {totalCount}
+          </span>
+          <div className="flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 gap-1 px-2"
+              disabled={messagesPage === 0 || isFetching}
+              onClick={() => setMessagesPage(messagesPage - 1)}
+              aria-label="Previous page"
+            >
+              <ChevronLeft className="size-3.5" />
+              Prev
+            </Button>
+            <span className="min-w-[64px] text-center text-xs text-muted-foreground">
+              {messagesPage + 1} / {totalPages}
+            </span>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 gap-1 px-2"
+              disabled={messagesPage >= totalPages - 1 || isFetching}
+              onClick={() => setMessagesPage(messagesPage + 1)}
+              aria-label="Next page"
+            >
+              Next
+              <ChevronRight className="size-3.5" />
+            </Button>
+          </div>
         </div>
       )}
     </div>

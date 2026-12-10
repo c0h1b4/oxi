@@ -187,6 +187,10 @@ vi.mock("@/hooks/useCompose", () => ({
   useDeleteDraft: () => ({ mutate: vi.fn() }),
 }));
 
+vi.mock("@/hooks/useAiSuggestions", () => ({
+  useReplySuggestions: () => ({ isPending: false, mutate: vi.fn() }),
+}));
+
 vi.mock("@/hooks/useIdentities", () => ({
   useIdentities: () => ({ data: [] }),
 }));

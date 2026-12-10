@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback, useMemo, Fragment } from "react";
 import {
   Inbox,
   Send,
@@ -13,11 +13,12 @@ import {
   FolderPlus,
   Check,
   X,
+  ChevronRight,
 } from "lucide-react";
 import { useIsFetching } from "@tanstack/react-query";
 import { useFolders, useRenameFolder } from "@/hooks/useFolders";
 import { useQuota } from "@/hooks/useQuota";
-import { useMoveMessage, usePrefetchAllFolders } from "@/hooks/useMessages";
+import { useMoveMessage } from "@/hooks/useMessages";
 import { useListDrafts } from "@/hooks/useCompose";
 import { useUiStore } from "@/stores/useUiStore";
 import { Button } from "@/components/ui/button";
@@ -26,6 +27,12 @@ import { CreateFolderDialog } from "@/components/mail/CreateFolderDialog";
 import { AccountSwitcher } from "@/components/accounts/AccountSwitcher";
 import { cn } from "@/lib/utils";
 import { TagSection } from "@/components/mail/TagSection";
+import {
+  buildFolderTree,
+  detectDelimiter,
+  ancestorPaths,
+  type FolderTreeNode,
+} from "@/lib/folderTree";
 import type { Folder as FolderType } from "@/types/folder";
 
 /** Map raw folder names to user-friendly display names. */
@@ -45,19 +52,6 @@ export function formatFolderName(name: string): string {
 export function isDraftsFolder(name: string): boolean {
   const lower = name.toLowerCase();
   return lower === "drafts" || lower === "[gmail]/drafts";
-}
-
-/** Sort priority for well-known folders.  Lower = higher in the list. */
-function folderSortOrder(name: string): number {
-  const lower = name.toLowerCase();
-  if (lower === "inbox") return 0;
-  if (lower === "drafts" || lower.includes("draft")) return 1;
-  if (lower === "sent" || lower.includes("sent")) return 2;
-  if (lower === "junk" || lower === "spam" || lower.includes("junk") || lower.includes("spam"))
-    return 3;
-  if (lower === "trash" || lower.includes("trash")) return 4;
-  if (lower === "archive" || lower.includes("archive")) return 5;
-  return 6; // everything else
 }
 
 function getFolderIcon(name: string) {
@@ -182,11 +176,22 @@ function InlineRenameInput({
 
 function FolderItem({
   folder,
+  label,
+  depth,
+  hasChildren,
+  isExpanded,
+  onToggle,
   isRenaming,
   onStartRename,
   onEndRename,
 }: {
   folder: FolderType;
+  /** Display label: the last component of the folder path. */
+  label: string;
+  depth: number;
+  hasChildren: boolean;
+  isExpanded: boolean;
+  onToggle: () => void;
   isRenaming: boolean;
   onStartRename: () => void;
   onEndRename: () => void;
@@ -256,12 +261,15 @@ function FolderItem({
           "flex w-full items-center gap-3 rounded-md text-sm",
           "bg-sidebar-accent",
         )}
+        style={{ paddingLeft: 8 + depth * 14 }}
       >
         {getFolderIcon(folder.name)}
         <InlineRenameInput currentName={folder.name} onDone={onEndRename} />
       </div>
     );
   }
+
+  const isHighlighted = isDragOver || isActive;
 
   return (
     <FolderContextMenu
@@ -272,39 +280,164 @@ function FolderItem({
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
-      <button
-        onClick={() => {
-          clearSearch();
-          setActiveFolder(folder.name);
-        }}
-        aria-current={isActive ? "page" : undefined}
+      <div
         className={cn(
-          "flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors [@media(pointer:coarse)]:min-h-11",
-          isDragOver
-            ? "bg-primary/10 font-semibold text-primary"
-            : isActive
-              ? "bg-primary/10 font-semibold text-primary"
-              : "font-medium text-sidebar-foreground hover:bg-sidebar-foreground/10",
+          "flex items-center rounded-md transition-colors",
+          isHighlighted
+            ? "bg-primary/10"
+            : "hover:bg-sidebar-foreground/10",
         )}
+        style={{ paddingLeft: 8 + depth * 14 }}
+        title={folder.name}
       >
-        {getFolderIcon(folder.name)}
-        <span className="flex-1 truncate text-left">{formatFolderName(folder.name)}</span>
-        {badgeCount > 0 ? (
-          <span
-            className={cn(
-              "min-w-[20px] rounded-full px-1.5 py-0.5 text-center text-xs font-semibold",
-              isDrafts
-                ? "bg-muted-foreground/20 text-muted-foreground"
-                : "bg-primary text-primary-foreground",
-            )}
+        {hasChildren ? (
+          <button
+            type="button"
+            onClick={onToggle}
+            aria-expanded={isExpanded}
+            aria-label={isExpanded ? "Collapse folder" : "Expand folder"}
+            className="flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:text-foreground"
           >
-            {badgeCount}
-          </span>
-        ) : isFetching > 0 ? (
-          <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
-        ) : null}
-      </button>
+            <ChevronRight
+              className={cn(
+                "size-3.5 transition-transform",
+                isExpanded && "rotate-90",
+              )}
+            />
+          </button>
+        ) : (
+          <span className="size-6 shrink-0" aria-hidden="true" />
+        )}
+        <button
+          onClick={() => {
+            clearSearch();
+            setActiveFolder(folder.name);
+          }}
+          aria-current={isActive ? "page" : undefined}
+          className={cn(
+            "flex min-w-0 flex-1 items-center gap-2 rounded-md py-2 pr-3 text-sm transition-colors [@media(pointer:coarse)]:min-h-11",
+            isHighlighted
+              ? "font-semibold text-primary"
+              : "font-medium text-sidebar-foreground",
+          )}
+        >
+          {getFolderIcon(folder.name)}
+          <span className="flex-1 truncate text-left">{formatFolderName(label)}</span>
+          {badgeCount > 0 ? (
+            <span
+              className={cn(
+                "min-w-[20px] rounded-full px-1.5 py-0.5 text-center text-xs font-semibold",
+                isDrafts
+                  ? "bg-muted-foreground/20 text-muted-foreground"
+                  : "bg-primary/10 text-primary",
+              )}
+            >
+              {badgeCount}
+            </span>
+          ) : isFetching > 0 ? (
+            <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
+          ) : null}
+        </button>
+      </div>
     </FolderContextMenu>
+  );
+}
+
+/** A collapsible group header for folders that only exist as path prefixes. */
+function FolderGroupItem({
+  node,
+  isExpanded,
+  onToggle,
+}: {
+  node: FolderTreeNode;
+  isExpanded: boolean;
+  onToggle: () => void;
+}) {
+  // Show the aggregated unread count only while the group is collapsed,
+  // so numbers aren't double-counted with the visible children.
+  const showUnread = !isExpanded && node.unreadTotal > 0;
+
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={isExpanded}
+      aria-label={isExpanded ? "Collapse folder group" : "Expand folder group"}
+      title={node.path}
+      className="flex w-full items-center rounded-md py-2 pr-3 text-sm font-medium text-sidebar-foreground/90 transition-colors hover:bg-sidebar-foreground/10"
+      style={{ paddingLeft: 8 + node.depth * 14 }}
+    >
+      <span className="flex size-6 shrink-0 items-center justify-center text-muted-foreground">
+        <ChevronRight
+          className={cn(
+            "size-3.5 transition-transform",
+            isExpanded && "rotate-90",
+          )}
+        />
+      </span>
+      <Folder className="mr-2 size-4 shrink-0 text-muted-foreground" />
+      <span className="flex-1 truncate text-left">{formatFolderName(node.label)}</span>
+      {showUnread && (
+        <span className="min-w-[20px] rounded-full bg-primary/10 px-1.5 py-0.5 text-center text-xs font-semibold text-primary">
+          {node.unreadTotal}
+        </span>
+      )}
+    </button>
+  );
+}
+
+/** Recursively renders one level of the folder tree. */
+function FolderTreeLevel({
+  nodes,
+  expanded,
+  onToggle,
+  renamingFolder,
+  onStartRename,
+  onEndRename,
+}: {
+  nodes: FolderTreeNode[];
+  expanded: Set<string>;
+  onToggle: (key: string) => void;
+  renamingFolder: string | null;
+  onStartRename: (name: string) => void;
+  onEndRename: () => void;
+}) {
+  return (
+    <>
+      {nodes.map((node) => (
+        <Fragment key={node.path}>
+          {node.isVirtual || !node.folder ? (
+            <FolderGroupItem
+              node={node}
+              isExpanded={expanded.has(node.path)}
+              onToggle={() => onToggle(node.path)}
+            />
+          ) : (
+            <FolderItem
+              folder={node.folder}
+              label={node.label}
+              depth={node.depth}
+              hasChildren={node.children.length > 0}
+              isExpanded={expanded.has(node.path)}
+              onToggle={() => onToggle(node.path)}
+              isRenaming={renamingFolder === node.path}
+              onStartRename={() => onStartRename(node.path)}
+              onEndRename={onEndRename}
+            />
+          )}
+          {node.children.length > 0 && expanded.has(node.path) && (
+            <FolderTreeLevel
+              nodes={node.children}
+              expanded={expanded}
+              onToggle={onToggle}
+              renamingFolder={renamingFolder}
+              onStartRename={onStartRename}
+              onEndRename={onEndRename}
+            />
+          )}
+        </Fragment>
+      ))}
+    </>
   );
 }
 
@@ -353,16 +486,76 @@ function MailboxSpace({ usageBytes, limitBytes }: { usageBytes: number; limitByt
   );
 }
 
+/** localStorage key for the expanded-folder state. */
+const EXPANDED_STORAGE_KEY = "oxi.folder-tree-expanded.v1";
+
+function loadExpandedFolders(): Set<string> {
+  try {
+    const raw = localStorage.getItem(EXPANDED_STORAGE_KEY);
+    if (!raw) return new Set();
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.filter((v): v is string => typeof v === "string"));
+  } catch {
+    return new Set();
+  }
+}
+
 export function FolderTree() {
   const { data, isLoading, isError, refetch } = useFolders();
   const { data: quota } = useQuota();
   const activeFolder = useUiStore((s) => s.activeFolder);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [renamingFolder, setRenamingFolder] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<Set<string>>(loadExpandedFolders);
 
-  // Prefetch messages for all folders in the background after folder list loads.
-  const folderNames = data?.folders.map((f) => f.name) ?? [];
-  usePrefetchAllFolders(folderNames, activeFolder);
+  // Build the collapsible hierarchy from the flat IMAP folder list.
+  const delimiter = useMemo(
+    () => (data ? detectDelimiter(data.folders) : null),
+    [data],
+  );
+  const tree = useMemo(
+    () => (data ? buildFolderTree(data.folders, delimiter) : []),
+    [data, delimiter],
+  );
+
+  // Persist the expanded state across reloads.
+  useEffect(() => {
+    try {
+      localStorage.setItem(EXPANDED_STORAGE_KEY, JSON.stringify([...expanded]));
+    } catch {
+      // Ignore storage failures (e.g. private browsing mode).
+    }
+  }, [expanded]);
+
+  // Keep the active folder visible: its ancestors are always expanded, on
+  // top of whatever the user toggled.  Derived during render (no effect) so
+  // there are no cascading re-renders.
+  const effectiveExpanded = useMemo(() => {
+    if (!activeFolder || !delimiter) return expanded;
+    const ancestors = ancestorPaths(activeFolder, delimiter);
+    if (ancestors.length === 0) return expanded;
+    let next: Set<string> | null = null;
+    for (const p of ancestors) {
+      if (!expanded.has(p)) {
+        if (!next) next = new Set(expanded);
+        next.add(p);
+      }
+    }
+    return next ?? expanded;
+  }, [expanded, activeFolder, delimiter]);
+
+  const toggleFolder = useCallback((key: string) => {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        next.add(key);
+      }
+      return next;
+    });
+  }, []);
 
   return (
     <div className="flex h-full flex-col">
@@ -386,23 +579,16 @@ export function FolderTree() {
           </div>
         )}
 
-        {data && (
+        {data && tree.length > 0 && (
           <div className="flex flex-col gap-0.5">
-            {[...data.folders]
-              .sort(
-                (a, b) =>
-                  folderSortOrder(a.name) - folderSortOrder(b.name) ||
-                  a.name.localeCompare(b.name),
-              )
-              .map((folder) => (
-                <FolderItem
-                  key={folder.name}
-                  folder={folder}
-                  isRenaming={renamingFolder === folder.name}
-                  onStartRename={() => setRenamingFolder(folder.name)}
-                  onEndRename={() => setRenamingFolder(null)}
-                />
-              ))}
+            <FolderTreeLevel
+              nodes={tree}
+              expanded={effectiveExpanded}
+              onToggle={toggleFolder}
+              renamingFolder={renamingFolder}
+              onStartRename={setRenamingFolder}
+              onEndRename={() => setRenamingFolder(null)}
+            />
           </div>
         )}
 

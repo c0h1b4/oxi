@@ -30,6 +30,9 @@ vi.mock("../ThreadView", () => ({ ThreadView: () => null }));
 vi.mock("@/hooks/useIdentities", () => ({ useIdentities: () => ({ data: [] }) }));
 vi.mock("../ComposeDialog/RecipientInput", () => ({ RecipientInput: () => null }));
 vi.mock("@/hooks/useSubjectSuggestions", () => ({ useSubjectSuggestions: () => [] }));
+vi.mock("@/hooks/useAiSuggestions", () => ({
+  useReplySuggestions: () => ({ isPending: false, mutate: vi.fn() }),
+}));
 
 vi.mock("@/hooks/useCompose", () => ({
   useSendMessage: () => ({ mutate: vi.fn() }),

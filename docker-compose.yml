@@ -13,6 +13,9 @@ services:
       - TLS_ENABLED=${TLS_ENABLED:-true}
       - RUST_LOG=${RUST_LOG:-info,tantivy=warn,async_imap=warn}
       - SESSION_TIMEOUT_HOURS=${SESSION_TIMEOUT_HOURS:-24}
+      - AI_API_URL=${AI_API_URL:-}
+      - AI_API_KEY=${AI_API_KEY:-}
+      - AI_MODEL=${AI_MODEL:-}
     volumes:
       - oxi-data:/data
     healthcheck:

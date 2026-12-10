@@ -41,7 +41,7 @@ function setup(folder = "Trash") {
 
 it.each(["Trash", "Junk"])("keeps a permanent delete in %s hidden through flags, resume refetch and final reconciliation", async folder => {
   useUiStore.setState({ activeFolder: folder });
-  client.setQueryData(["messages", folder], { pages: [page(folder)], pageParams: [0] });
+  client.setQueryData(["messages", folder, 0, 15], page(folder));
   const deletion = deferred<unknown>();
   const fresh = deferred<ReturnType<typeof page>>();
   vi.mocked(apiDelete).mockImplementation(() => deletion.promise);
@@ -54,20 +54,20 @@ it.each(["Trash", "Junk"])("keeps a permanent delete in %s hidden through flags,
   act(() => result.current.flags.mutate({ folder, uid: 8, flags: ["\\Seen"], add: true }));
   await waitFor(() => expect(result.current.flags.isSuccess).toBe(true));
   await act(async () => { await client.invalidateQueries({ queryKey: ["messages"] }); });
-  expect(result.current.list.data?.pages[0].messages.map(m => m.uid)).toEqual([8]);
-  expect(result.current.list.data?.pages[0].total_count).toBe(1);
+  expect(result.current.list.data?.messages.map(m => m.uid)).toEqual([8]);
+  expect(result.current.list.data?.total_count).toBe(1);
   vi.mocked(apiGet).mockImplementation(() => fresh.promise);
   act(() => deletion.resolve({}));
   await waitFor(() => expect(result.current.list.isFetching).toBe(true));
   expect(result.current.remove.isPending).toBe(true);
-  expect(result.current.list.data?.pages[0].messages.map(m => m.uid)).toEqual([8]);
+  expect(result.current.list.data?.messages.map(m => m.uid)).toEqual([8]);
   act(() => fresh.resolve(page(folder, [8])));
   await waitFor(() => expect(result.current.remove.isSuccess).toBe(true));
-  expect(result.current.list.data?.pages[0].messages.map(m => m.uid)).toEqual([8]);
+  expect(result.current.list.data?.messages.map(m => m.uid)).toEqual([8]);
 });
 
 it("cancels a pre-delete list response and preserves success when reconciliation fails", async () => {
-  client.setQueryData(["messages", "Trash"], { pages: [page("Trash")], pageParams: [0] });
+  client.setQueryData(["messages", "Trash", 0, 15], page("Trash"));
   const deletion = deferred<unknown>();
   const stale = deferred<ReturnType<typeof page>>();
   vi.mocked(apiDelete).mockImplementation(() => deletion.promise);
@@ -80,12 +80,12 @@ it("cancels a pre-delete list response and preserves success when reconciliation
   act(() => deletion.resolve({}));
   await waitFor(() => expect(result.current.remove.isSuccess).toBe(true));
   await act(async () => stale.resolve(page("Trash")));
-  expect(result.current.list.data?.pages[0].messages.map(m => m.uid)).toEqual([8]);
-  expect(result.current.list.data?.pages[0].total_count).toBe(1);
+  expect(result.current.list.data?.messages.map(m => m.uid)).toEqual([8]);
+  expect(result.current.list.data?.total_count).toBe(1);
 });
 
 it("rolls back only a failed deletion, without resurrecting a successful move or another pending delete", async () => {
-  client.setQueryData(["messages", "Trash"], { pages: [page("Trash", [7, 8, 9])], pageParams: [0] });
+  client.setQueryData(["messages", "Trash", 0, 15], page("Trash", [7, 8, 9]));
   const failed = deferred<unknown>(), pending = deferred<unknown>(), move = deferred<unknown>();
   vi.mocked(apiDelete).mockImplementationOnce(() => failed.promise).mockImplementationOnce(() => pending.promise);
   vi.mocked(apiPost).mockImplementation(() => move.promise);
@@ -104,16 +104,16 @@ it("rolls back only a failed deletion, without resurrecting a successful move or
   await waitFor(() => expect(result.current.move.isSuccess).toBe(true));
   act(() => failed.reject(new Error("Delete failed")));
   await waitFor(() => expect(result.current.a.isError).toBe(true));
-  const restored = client.getQueryData<{ pages: ReturnType<typeof page>[] }>(["messages", "Trash"]);
-  expect(restored?.pages[0].messages.map(m => m.uid)).toEqual([7]);
-  expect(restored?.pages[0].total_count).toBe(1);
+  const restored = client.getQueryData<ReturnType<typeof page>>(["messages", "Trash", 0, 15]);
+  expect(restored?.messages.map(m => m.uid)).toEqual([7]);
+  expect(restored?.total_count).toBe(1);
   act(() => pending.resolve({}));
   await waitFor(() => expect(result.current.b.isSuccess).toBe(true));
 });
 
 it("restores a failed delete and its selection, but never changes another account's rows", async () => {
-  const initial = { pages: [page("Trash")], pageParams: [0] };
-  client.setQueryData(["messages", "Trash"], initial);
+  const initial = page("Trash");
+  client.setQueryData(["messages", "Trash", 0, 15], initial);
   vi.mocked(apiGet).mockResolvedValue(page("Trash"));
   const deletion = deferred<unknown>();
   vi.mocked(apiDelete).mockImplementation(() => deletion.promise);
@@ -131,9 +131,9 @@ it("restores a failed delete and its selection, but never changes another accoun
   act(() => {
     useAuthStore.setState({ activeAccountId: "account-b" });
     client.clear();
-    client.setQueryData(["messages", "Trash"], initial);
+    client.setQueryData(["messages", "Trash", 0, 15], initial);
   });
   act(() => oldAccountDelete.reject(new Error("Old request failed")));
   await waitFor(() => expect(result.current.remove.isError).toBe(true));
-  expect(client.getQueryData(["messages", "Trash"])).toEqual(initial);
+  expect(client.getQueryData(["messages", "Trash", 0, 15])).toEqual(initial);
 });

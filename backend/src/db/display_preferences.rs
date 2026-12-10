@@ -5,6 +5,13 @@ use serde::{Deserialize, Deserializer, Serialize};
 /// Keep in sync with `SUPPORTED_LOCALES` in `frontend/src/lib/i18n/index.ts`.
 const SUPPORTED_LANGUAGES: [&str; 2] = ["en", "es"];
 
+/// Default number of messages shown per page in the message list.
+pub const DEFAULT_MESSAGES_PER_PAGE: i32 = 15;
+
+/// Accepted range for the messages-per-page preference.
+const MIN_MESSAGES_PER_PAGE: i32 = 5;
+const MAX_MESSAGES_PER_PAGE: i32 = 200;
+
 #[derive(Debug, Clone, Serialize)]
 pub struct DisplayPreferences {
     pub density: String,
@@ -13,6 +20,7 @@ pub struct DisplayPreferences {
     pub compose_format: String,
     pub deep_index: bool,
     pub animation_mode: Option<String>,
+    pub messages_per_page: i32,
     pub updated_at: String,
 }
 
@@ -25,6 +33,8 @@ pub struct UpdateDisplayPreferences {
     pub deep_index: Option<bool>,
     #[serde(default, deserialize_with = "deserialize_animation_mode_field")]
     pub animation_mode: Option<Option<String>>,
+    #[serde(default)]
+    pub messages_per_page: Option<i32>,
 }
 
 fn deserialize_animation_mode_field<'de, D>(
@@ -41,7 +51,7 @@ where
 /// Returns sensible defaults if the row does not yet exist.
 pub fn get_preferences(conn: &Connection) -> Result<DisplayPreferences, String> {
     let result = conn.query_row(
-        "SELECT density, theme, language, compose_format, deep_index, animation_mode, updated_at FROM display_preferences WHERE id = 1",
+        "SELECT density, theme, language, compose_format, deep_index, animation_mode, messages_per_page, updated_at FROM display_preferences WHERE id = 1",
         [],
         |row| {
             let deep_index_int: i32 = row.get(4)?;
@@ -52,7 +62,8 @@ pub fn get_preferences(conn: &Connection) -> Result<DisplayPreferences, String> 
                 compose_format: row.get(3)?,
                 deep_index: deep_index_int != 0,
                 animation_mode: row.get(5)?,
-                updated_at: row.get(6)?,
+                messages_per_page: row.get(6)?,
+                updated_at: row.get(7)?,
             })
         },
     );
@@ -66,6 +77,7 @@ pub fn get_preferences(conn: &Connection) -> Result<DisplayPreferences, String> 
             compose_format: "html".to_string(),
             deep_index: false,
             animation_mode: None,
+            messages_per_page: DEFAULT_MESSAGES_PER_PAGE,
             updated_at: String::new(),
         }),
         Err(e) => Err(format!("Failed to get display preferences: {e}")),
@@ -139,6 +151,14 @@ pub fn update_preferences(
         values.push(Box::new(animation_mode.clone()));
         idx += 1;
     }
+    if let Some(messages_per_page) = data.messages_per_page {
+        if !(MIN_MESSAGES_PER_PAGE..=MAX_MESSAGES_PER_PAGE).contains(&messages_per_page) {
+            return Err(format!("Invalid messages_per_page: {messages_per_page}"));
+        }
+        sets.push(format!("messages_per_page = ?{idx}"));
+        values.push(Box::new(messages_per_page));
+        idx += 1;
+    }
 
     if sets.is_empty() {
         return get_preferences(conn);
@@ -186,6 +206,7 @@ mod tests {
                 compose_format: None,
                 deep_index: None,
                 animation_mode: None,
+                messages_per_page: None,
             },
         )
         .unwrap();
@@ -208,6 +229,7 @@ mod tests {
                 compose_format: None,
                 deep_index: None,
                 animation_mode: None,
+                messages_per_page: None,
             },
         )
         .unwrap();
@@ -229,6 +251,7 @@ mod tests {
                 compose_format: None,
                 deep_index: None,
                 animation_mode: None,
+                messages_per_page: None,
             },
         )
         .unwrap();
@@ -251,6 +274,7 @@ mod tests {
                 compose_format: None,
                 deep_index: None,
                 animation_mode: None,
+                messages_per_page: None,
             },
         );
 
@@ -271,6 +295,7 @@ mod tests {
                 compose_format: None,
                 deep_index: None,
                 animation_mode: None,
+                messages_per_page: None,
             },
         );
 
@@ -291,6 +316,7 @@ mod tests {
                 compose_format: None,
                 deep_index: None,
                 animation_mode: None,
+                messages_per_page: None,
             },
         )
         .unwrap();
@@ -311,6 +337,7 @@ mod tests {
                 compose_format: None,
                 deep_index: None,
                 animation_mode: None,
+                messages_per_page: None,
             },
         );
 
@@ -331,6 +358,7 @@ mod tests {
                 compose_format: Some("text".to_string()),
                 deep_index: None,
                 animation_mode: None,
+                messages_per_page: None,
             },
         )
         .unwrap();
@@ -352,6 +380,7 @@ mod tests {
                 compose_format: Some("markdown".to_string()),
                 deep_index: None,
                 animation_mode: None,
+                messages_per_page: None,
             },
         );
 
@@ -372,6 +401,7 @@ mod tests {
                 compose_format: None,
                 deep_index: None,
                 animation_mode: None,
+                messages_per_page: None,
             },
         )
         .unwrap();
@@ -401,6 +431,7 @@ mod tests {
                 compose_format: None,
                 deep_index: None,
                 animation_mode: Some(Some("medium".to_string())),
+                messages_per_page: None,
             },
         )
         .unwrap();
@@ -421,6 +452,7 @@ mod tests {
                 compose_format: None,
                 deep_index: None,
                 animation_mode: Some(Some("ultra".to_string())),
+                messages_per_page: None,
             },
         );
 
@@ -441,6 +473,7 @@ mod tests {
                 compose_format: None,
                 deep_index: None,
                 animation_mode: Some(Some("medium".to_string())),
+                messages_per_page: None,
             },
         )
         .unwrap();
@@ -455,6 +488,7 @@ mod tests {
                 compose_format: None,
                 deep_index: None,
                 animation_mode: Some(None),
+                messages_per_page: None,
             },
         )
         .unwrap();
@@ -475,6 +509,7 @@ mod tests {
                 compose_format: None,
                 deep_index: None,
                 animation_mode: Some(Some("subtle".to_string())),
+                messages_per_page: None,
             },
         )
         .unwrap();
@@ -489,11 +524,119 @@ mod tests {
                 compose_format: None,
                 deep_index: None,
                 animation_mode: None,
+                messages_per_page: None,
             },
         )
         .unwrap();
 
         assert_eq!(updated_prefs.density, "compact");
         assert_eq!(updated_prefs.animation_mode.as_deref(), Some("subtle"));
+    }
+
+    #[test]
+    fn test_default_messages_per_page() {
+        let conn = open_test_db();
+        let prefs = get_preferences(&conn).unwrap();
+
+        assert_eq!(prefs.messages_per_page, DEFAULT_MESSAGES_PER_PAGE);
+        assert_eq!(prefs.messages_per_page, 15);
+    }
+
+    #[test]
+    fn test_update_messages_per_page_valid() {
+        let conn = open_test_db();
+
+        let prefs = update_preferences(
+            &conn,
+            &UpdateDisplayPreferences {
+                density: None,
+                theme: None,
+                language: None,
+                compose_format: None,
+                deep_index: None,
+                animation_mode: None,
+                messages_per_page: Some(25),
+            },
+        )
+        .unwrap();
+
+        assert_eq!(prefs.messages_per_page, 25);
+    }
+
+    #[test]
+    fn test_update_messages_per_page_out_of_range_rejected() {
+        let conn = open_test_db();
+
+        for invalid in [4, 201, 0, -10] {
+            let result = update_preferences(
+                &conn,
+                &UpdateDisplayPreferences {
+                    density: None,
+                    theme: None,
+                    language: None,
+                    compose_format: None,
+                    deep_index: None,
+                    animation_mode: None,
+                    messages_per_page: Some(invalid),
+                },
+            );
+
+            assert!(result.is_err(), "value {invalid} should be rejected");
+            assert!(result.unwrap_err().contains("Invalid messages_per_page"));
+        }
+
+        // Boundary values are accepted.
+        for valid in [5, 200] {
+            let prefs = update_preferences(
+                &conn,
+                &UpdateDisplayPreferences {
+                    density: None,
+                    theme: None,
+                    language: None,
+                    compose_format: None,
+                    deep_index: None,
+                    animation_mode: None,
+                    messages_per_page: Some(valid),
+                },
+            )
+            .unwrap();
+            assert_eq!(prefs.messages_per_page, valid);
+        }
+    }
+
+    #[test]
+    fn test_messages_per_page_omitted_keeps_existing_value() {
+        let conn = open_test_db();
+
+        update_preferences(
+            &conn,
+            &UpdateDisplayPreferences {
+                density: None,
+                theme: None,
+                language: None,
+                compose_format: None,
+                deep_index: None,
+                animation_mode: None,
+                messages_per_page: Some(50),
+            },
+        )
+        .unwrap();
+
+        let updated_prefs = update_preferences(
+            &conn,
+            &UpdateDisplayPreferences {
+                density: Some("compact".to_string()),
+                theme: None,
+                language: None,
+                compose_format: None,
+                deep_index: None,
+                animation_mode: None,
+                messages_per_page: None,
+            },
+        )
+        .unwrap();
+
+        assert_eq!(updated_prefs.density, "compact");
+        assert_eq!(updated_prefs.messages_per_page, 50);
     }
 }

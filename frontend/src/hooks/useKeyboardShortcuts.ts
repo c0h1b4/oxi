@@ -55,8 +55,8 @@ export function useKeyboardShortcuts() {
   );
 
   const folderMessages = useMemo(
-    () => data?.pages.flatMap((page) => page.messages) ?? [],
-    [data?.pages],
+    () => data?.messages ?? [],
+    [data?.messages],
   );
 
   const findCurrentSearchIndex = useCallback((): number => {

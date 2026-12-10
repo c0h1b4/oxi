@@ -50,6 +50,9 @@ mod tests {
             serve_static: true,
             cors_origin: None,
             trusted_proxies: None,
+            ai_api_url: None,
+            ai_api_key: None,
+            ai_model: None,
         });
         let store = Arc::new(SessionStore::new(Duration::from_secs(3600)));
         let imap_client: Arc<dyn ImapClient> = Arc::new(MockImapClient::new());

@@ -101,6 +101,10 @@ export interface UiState {
   effectiveAnimationMode: AnimationMode;
   searchSortOrder: "date_desc" | "date_asc";
   searchResultCount: number | null;
+  /** Current page (0-based) in the message list pagination. */
+  messagesPage: number;
+  /** Messages shown per page in the message list (from display preferences). */
+  messagesPerPage: number;
 
   setActiveTag: (tagId: string | null) => void;
   setActiveFolder: (folder: string) => void;
@@ -128,6 +132,8 @@ export interface UiState {
   isAnimationOff: () => boolean;
   setSearchSortOrder: (order: "date_desc" | "date_asc") => void;
   setSearchResultCount: (count: number | null) => void;
+  setMessagesPage: (page: number) => void;
+  setMessagesPerPage: (perPage: number) => void;
 }
 
 const initial = loadSettings();
@@ -157,11 +163,13 @@ export const useUiStore: UseBoundStore<StoreApi<UiState>> = create<UiState>((set
   effectiveAnimationMode: DEFAULT_EFFECTIVE_ANIMATION_MODE,
   searchSortOrder: "date_desc",
   searchResultCount: null,
+  messagesPage: 0,
+  messagesPerPage: 15,
 
   setActiveTag: (tagId) =>
     set({ sidebarOpen: false, activeTagId: tagId, selectedMessageUid: null, selectedMessageUids: [], bulkSelectMode: false }),
   setActiveFolder: (folder) =>
-    set({ sidebarOpen: false, activeFolder: folder, activeTagId: null, selectedMessageUid: null, selectedMessageUids: [], bulkSelectMode: false }),
+    set({ sidebarOpen: false, activeFolder: folder, activeTagId: null, selectedMessageUid: null, selectedMessageUids: [], bulkSelectMode: false, messagesPage: 0 }),
   selectMessage: (uid) => set({ selectedMessageUid: uid }),
   setSidebarWidth: (width) => {
     saveSettings({ sidebarWidth: width });
@@ -210,4 +218,7 @@ export const useUiStore: UseBoundStore<StoreApi<UiState>> = create<UiState>((set
   isAnimationOff: () => useUiStore.getState().effectiveAnimationMode === "off",
   setSearchSortOrder: (order) => set({ searchSortOrder: order }),
   setSearchResultCount: (count) => set({ searchResultCount: count }),
+  setMessagesPage: (page) => set({ messagesPage: Math.max(0, page) }),
+  // Changing the page size invalidates the current page number; go back to the first page.
+  setMessagesPerPage: (perPage) => set({ messagesPerPage: perPage, messagesPage: 0 }),
 }));

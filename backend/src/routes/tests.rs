@@ -35,6 +35,9 @@
             serve_static: true,
             cors_origin: None,
             trusted_proxies: None,
+            ai_api_url: None,
+            ai_api_key: None,
+            ai_model: None,
         })
     }
 
@@ -56,6 +59,9 @@
             serve_static: true,
             cors_origin: None,
             trusted_proxies: None,
+            ai_api_url: None,
+            ai_api_key: None,
+            ai_model: None,
         })
     }
 
@@ -77,6 +83,9 @@
             serve_static: true,
             cors_origin: None,
             trusted_proxies: None,
+            ai_api_url: None,
+            ai_api_key: None,
+            ai_model: None,
         })
     }
 
@@ -1970,4 +1979,69 @@
             assert!(cd.contains(expected_filename), "got: {cd}");
             assert!(!cd.contains('\n'));
         }
+    }
+
+    // -----------------------------------------------------------------------
+    // AI reply suggestions endpoint tests
+    // -----------------------------------------------------------------------
+
+    #[tokio::test]
+    async fn ai_reply_suggestions_returns_401_without_auth() {
+        let static_dir = setup_static_dir();
+        let config = test_config(static_dir.path().to_str().unwrap());
+        let store = test_store();
+        let app = create_router(config, store, test_imap_client(), test_smtp_client(), test_search_engine("/tmp/oxi-test"), test_event_bus(), test_idle_manager());
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/ai/reply-suggestions")
+                    .header("x-requested-with", "XMLHttpRequest")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        r#"{"original_text":"Hello","subject":"Test","sender":"a@b.com"}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn ai_reply_suggestions_returns_503_when_not_configured() {
+        let static_dir = setup_static_dir();
+        let data_dir = TempDir::new().unwrap();
+        // Config WITHOUT ai_api_url / ai_model.
+        let config = test_config_with_imap(
+            static_dir.path().to_str().unwrap(),
+            data_dir.path().to_str().unwrap(),
+        );
+        let store = test_store();
+        let (browser_id, account_id, token) = setup_test_account(&store, "alice@example.com");
+
+        let app = create_router(config, store, test_imap_client(), test_smtp_client(), test_search_engine(data_dir.path().to_str().unwrap()), test_event_bus(), test_idle_manager());
+
+        let mut req = Request::builder()
+            .method("POST")
+            .uri("/api/ai/reply-suggestions")
+            .header("x-requested-with", "XMLHttpRequest")
+            .header("content-type", "application/json");
+        for (name, value) in auth_headers(&browser_id, &account_id, &token) {
+            req = req.header(name, value);
+        }
+        let response = app
+            .oneshot(req.body(Body::from(
+                r#"{"original_text":"Hello there","subject":"Test","sender":"alice@example.com"}"#,
+            )).unwrap())
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["error"]["code"], "SERVICE_UNAVAILABLE");
     }

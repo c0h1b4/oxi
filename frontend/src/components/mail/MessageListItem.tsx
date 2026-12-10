@@ -197,7 +197,7 @@ export const MessageListItem = memo(function MessageListItem({
         <span className="shrink-0 text-muted-foreground">&mdash;</span>
 
         {/* Subject */}
-        <span className={cn("min-w-0 flex-1 truncate", isFlagged && "text-primary")}>{message.subject || "(no subject)"}</span>
+        <span className={cn("min-w-0 flex-1 truncate", (isUnread || isFlagged) && "text-primary")}>{message.subject || "(no subject)"}</span>
 
         {/* Tag color dots */}
         <TagDots tags={message.tags} />
@@ -327,7 +327,7 @@ export const MessageListItem = memo(function MessageListItem({
         )}
 
         <span className="min-w-0 flex-1 truncate text-sm">
-          <span className={cn(isUnread ? "font-medium" : "font-normal", isFlagged ? "text-primary" : "text-foreground")}>
+          <span className={cn(isUnread ? "font-medium" : "font-normal", (isUnread || isFlagged) ? "text-primary" : "text-foreground")}>
             {message.subject || "(no subject)"}
           </span>
           {message.snippet && (

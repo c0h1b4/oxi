@@ -37,6 +37,22 @@ export function stripHtml(html: string): string {
   return doc.body.textContent ?? "";
 }
 
+/** Escape special HTML characters. */
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+/** Convert plain text to simple HTML (a `<p>` per non-empty line, `<br>` for blank lines). */
+export function textToHtml(text: string): string {
+  return text
+    .split("\n")
+    .map((line) => (line.trim() === "" ? "<br>" : `<p>${escapeHtml(line)}</p>`))
+    .join("");
+}
+
 /** Generate a UUID v4 (crypto-based). */
 export function generateId(): string {
   return crypto.randomUUID();
