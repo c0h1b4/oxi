@@ -329,7 +329,7 @@ function FolderItem({
                 "min-w-[20px] rounded-full px-1.5 py-0.5 text-center text-xs font-semibold",
                 isDrafts
                   ? "bg-muted-foreground/20 text-muted-foreground"
-                  : "bg-primary text-primary-foreground",
+                  : "bg-blue-600 text-white",
               )}
             >
               {badgeCount}
@@ -378,7 +378,7 @@ function FolderGroupItem({
       <Folder className="mr-2 size-4 shrink-0 text-muted-foreground" />
       <span className="flex-1 truncate text-left">{formatFolderName(node.label)}</span>
       {showUnread && (
-        <span className="min-w-[20px] rounded-full bg-primary/20 px-1.5 py-0.5 text-center text-xs font-semibold text-primary">
+        <span className="min-w-[20px] rounded-full bg-blue-500/20 px-1.5 py-0.5 text-center text-xs font-semibold text-blue-600 dark:text-blue-400">
           {node.unreadTotal}
         </span>
       )}
