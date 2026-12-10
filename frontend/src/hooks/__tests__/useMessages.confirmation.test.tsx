@@ -47,7 +47,7 @@ function setup() {
 }
 
 it("keeps rows readable until confirmation and runs two writes while another body loads", async () => {
-  client.setQueryData(["messages", "Trash"], { pages: [page("Trash", [7, 8, 9, 10])], pageParams: [0] });
+  client.setQueryData(["messages", "Trash", 0, 15], page("Trash", [7, 8, 9, 10]));
   const a = deferred<unknown>(), b = deferred<unknown>(), c = deferred<unknown>(), body = deferred<unknown>();
   vi.mocked(apiDelete).mockImplementationOnce(() => a.promise).mockImplementationOnce(() => c.promise);
   vi.mocked(apiPost).mockImplementation(() => b.promise);
@@ -61,7 +61,7 @@ it("keeps rows readable until confirmation and runs two writes while another bod
   });
   await waitFor(() => expect(apiPost).toHaveBeenCalledOnce());
   expect(apiDelete).toHaveBeenCalledTimes(1);
-  expect(result.current.list.data?.pages[0].messages.map(m => m.uid)).toEqual([7, 8, 9, 10]);
+  expect(result.current.list.data?.messages.map(m => m.uid)).toEqual([7, 8, 9, 10]);
   expect(useUiStore.getState().selectedMessageUid).toBe(7);
   await act(async () => body.resolve({ uid: 8, folder: "Trash", text: "Body B" }));
   await waitFor(() => expect(result.current.body.data?.text).toBe("Body B"));
@@ -70,14 +70,14 @@ it("keeps rows readable until confirmation and runs two writes while another bod
   await act(async () => a.resolve({}));
   await waitFor(() => expect(apiDelete).toHaveBeenCalledTimes(2));
   expect(useUiStore.getState().selectedMessageUid).toBe(10);
-  expect(result.current.list.data?.pages[0].messages.map(m => m.uid)).toEqual([8, 9, 10]);
+  expect(result.current.list.data?.messages.map(m => m.uid)).toEqual([8, 9, 10]);
   await act(async () => { b.resolve({}); c.resolve({}); });
   await waitFor(() => expect(result.current.pending).toEqual([]));
-  expect(result.current.list.data?.pages[0].messages.map(m => m.uid)).toEqual([10]);
+  expect(result.current.list.data?.messages.map(m => m.uid)).toEqual([10]);
 });
 
 it("retains a failed row and does not steal selection from later navigation", async () => {
-  client.setQueryData(["messages", "Trash"], { pages: [page("Trash")], pageParams: [0] });
+  client.setQueryData(["messages", "Trash", 0, 15], page("Trash"));
   const deletion = deferred<unknown>();
   vi.mocked(apiDelete).mockImplementation(() => deletion.promise);
   vi.mocked(apiGet).mockResolvedValue(page("Trash"));
@@ -87,13 +87,13 @@ it("retains a failed row and does not steal selection from later navigation", as
   act(() => useUiStore.setState({ selectedMessageUid: 8 }));
   await act(async () => deletion.reject(new Error("Server unavailable")));
   await waitFor(() => expect(result.current.remove.isError).toBe(true));
-  expect(result.current.list.data?.pages[0].messages.map(m => m.uid)).toEqual([7, 8]);
+  expect(result.current.list.data?.messages.map(m => m.uid)).toEqual([7, 8]);
   expect(result.current.pending).toEqual([]);
   expect(useUiStore.getState().selectedMessageUid).toBe(8);
 });
 
 it("advances only after confirmation when the removed email is still selected", async () => {
-  client.setQueryData(["messages", "Trash"], { pages: [page("Trash")], pageParams: [0] });
+  client.setQueryData(["messages", "Trash", 0, 15], page("Trash"));
   const deletion = deferred<unknown>();
   vi.mocked(apiDelete).mockImplementation(() => deletion.promise);
   vi.mocked(apiGet).mockResolvedValue(page("Trash", [8]));
@@ -107,7 +107,7 @@ it("advances only after confirmation when the removed email is still selected", 
 });
 
 it("cancels queued writes and ignores old confirmations after an account switch", async () => {
-  client.setQueryData(["messages", "Trash"], { pages: [page("Trash", [7, 8, 9])], pageParams: [0] });
+  client.setQueryData(["messages", "Trash", 0, 15], page("Trash", [7, 8, 9]));
   const first = deferred<unknown>(), second = deferred<unknown>();
   vi.mocked(apiDelete).mockImplementationOnce(() => first.promise).mockImplementationOnce(() => second.promise);
   vi.mocked(apiGet).mockResolvedValue(page("Trash"));
@@ -119,12 +119,12 @@ it("cancels queued writes and ignores old confirmations after an account switch"
   act(() => {
     useAuthStore.setState({ activeAccountId: "account-b" });
     client.clear();
-    client.setQueryData(["messages", "Trash"], { pages: [page("Trash", [7])], pageParams: [0] });
+    client.setQueryData(["messages", "Trash", 0, 15], page("Trash", [7]));
   });
   await act(async () => { first.resolve({}); second.resolve({}); });
   expect(apiDelete).toHaveBeenCalledTimes(2);
   expect(useUiStore.getState().selectedMessageUid).toBe(7);
-  expect(client.getQueryData<{ pages: ReturnType<typeof page>[] }>(["messages", "Trash"])?.pages[0].messages.map(m => m.uid)).toEqual([7]);
+  expect(client.getQueryData<ReturnType<typeof page>>(["messages", "Trash", 0, 15])?.messages.map(m => m.uid)).toEqual([7]);
 });
 
 it("aborts an obsolete body read when its observer unmounts", async () => {

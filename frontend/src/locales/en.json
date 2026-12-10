@@ -81,6 +81,10 @@
         "off": "Headers only",
         "on": "Full text"
       },
+      "messagesPerPage": {
+        "label": "Messages per page",
+        "description": "Number of messages shown on each page of the message list"
+      },
       "language": {
         "label": "Language",
         "description": "Interface language"

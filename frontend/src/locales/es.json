@@ -81,6 +81,10 @@
         "off": "Solo cabeceras",
         "on": "Texto completo"
       },
+      "messagesPerPage": {
+        "label": "Mensajes por página",
+        "description": "Número de mensajes mostrados en cada página de la lista"
+      },
       "language": {
         "label": "Idioma",
         "description": "Idioma de la interfaz"

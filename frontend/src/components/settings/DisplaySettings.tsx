@@ -21,6 +21,9 @@ import type { ThemeMode } from "@/stores/useUiStore";
 import type { AnimationMode } from "@/lib/motion/config";
 import { cn } from "@/lib/utils";
 
+/** Page-size choices offered in Display settings. */
+const PAGE_SIZE_OPTIONS = [10, 15, 25, 50, 100] as const;
+
 function SegmentedControl<T extends string>({
   label,
   description,
@@ -70,6 +73,7 @@ export function DisplaySettings() {
   const setTheme = useUiStore((s) => s.setTheme);
   const setComposeFormat = useUiStore((s) => s.setComposeFormat);
   const setLocale = useUiStore((s) => s.setLocale);
+  const setMessagesPerPage = useUiStore((s) => s.setMessagesPerPage);
   const effectiveAnimationMode = useUiStore((s) => s.effectiveAnimationMode);
   const t = useT();
 
@@ -133,6 +137,21 @@ export function DisplaySettings() {
     [t, updatePrefs],
   );
 
+  const handleMessagesPerPageChange = useCallback(
+    (value: string) => {
+      const messages_per_page = Number(value);
+      setMessagesPerPage(messages_per_page);
+      updatePrefs.mutate(
+        { messages_per_page },
+        {
+          onError: (e) =>
+            toast.error(t("settings.display.updateFailed", { message: e.message })),
+        },
+      );
+    },
+    [setMessagesPerPage, t, updatePrefs],
+  );
+
   const handleLanguageChange = useCallback(
     (language: Locale) => {
       setLocale(language);
@@ -152,6 +171,7 @@ export function DisplaySettings() {
     setTheme("system");
     setComposeFormat("html");
     setLocale(DEFAULT_LOCALE);
+    setMessagesPerPage(15);
     updatePrefs.mutate(
       {
         density: "comfortable",
@@ -160,13 +180,14 @@ export function DisplaySettings() {
         compose_format: "html",
         animation_mode: null,
         deep_index: false,
+        messages_per_page: 15,
       },
       {
         onError: (e) =>
           toast.error(t("settings.display.resetFailed", { message: e.message })),
       },
     );
-  }, [setDensity, setTheme, setComposeFormat, setLocale, t, updatePrefs]);
+  }, [setDensity, setTheme, setComposeFormat, setLocale, setMessagesPerPage, t, updatePrefs]);
 
   if (isLoading) {
     return (
@@ -281,6 +302,17 @@ export function DisplaySettings() {
               },
             )
           }
+        />
+
+        <SegmentedControl
+          label={t("settings.display.messagesPerPage.label")}
+          description={t("settings.display.messagesPerPage.description")}
+          value={String(prefs.messages_per_page)}
+          options={PAGE_SIZE_OPTIONS.map((n) => ({
+            value: String(n),
+            label: String(n),
+          }))}
+          onChange={handleMessagesPerPageChange}
         />
 
         <SegmentedControl

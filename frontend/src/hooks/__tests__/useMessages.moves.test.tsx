@@ -17,7 +17,7 @@ it("keeps a pending Junk move hidden through a flags refresh and reconciliation"
   const next = { uid: 8, folder: "INBOX" };
   let serverMessages = [moved, next];
   const page = () => ({ messages: [...serverMessages], page: 0, per_page: 50, total_count: serverMessages.length });
-  client.setQueryData(["messages", "INBOX"], { pages: [page()], pageParams: [0] });
+  client.setQueryData(["messages", "INBOX", 0, 15], page());
   vi.mocked(apiGet).mockImplementation(async () => page());
   vi.mocked(apiPatch).mockResolvedValue({ status: "ok" });
   let finish!: () => void;
@@ -26,7 +26,7 @@ it("keeps a pending Junk move hidden through a flags refresh and reconciliation"
   }));
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
   const { result, unmount } = renderHook(() => ({ list: useMessages("INBOX"), move: useMoveMessage(), flags: useUpdateFlags() }), { wrapper });
-  const uids = () => result.current.list.data?.pages.flatMap(p => p.messages.map(m => m.uid));
+  const uids = () => result.current.list.data?.messages.map(m => m.uid);
   try {
     act(() => result.current.move.mutate({ fromFolder: "INBOX", toFolder: "Junk", uid: 7 }));
     await waitFor(() => expect(finish).toBeDefined());
@@ -56,7 +56,7 @@ function deferred<T>() {
 it("replaces a stale in-flight refresh and keeps the overlay until the fresh response arrives", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   const source = { messages: [{ uid: 7, folder: "INBOX" }], page: 0, per_page: 50, total_count: 1 };
-  client.setQueryData(["messages", "INBOX"], { pages: [source], pageParams: [0] });
+  client.setQueryData(["messages", "INBOX", 0, 15], source);
   const move = deferred<unknown>();
   const stale = deferred<typeof source>();
   const fresh = deferred<typeof source>();
@@ -66,17 +66,17 @@ it("replaces a stale in-flight refresh and keeps the overlay until the fresh res
   const { result, unmount } = renderHook(() => ({ list: useMessages("INBOX"), move: useMoveMessage() }), { wrapper });
   try {
     act(() => result.current.move.mutate({ fromFolder: "INBOX", toFolder: "Junk", uid: 7 }));
-    await waitFor(() => expect(result.current.list.data?.pages[0].messages).toEqual([]));
+    await waitFor(() => expect(result.current.list.data?.messages).toEqual([]));
     await act(async () => { void client.invalidateQueries({ queryKey: ["messages", "INBOX"] }); });
     await waitFor(() => expect(apiGet).toHaveBeenCalledTimes(1));
     act(() => move.resolve({ status: "ok" }));
     await waitFor(() => expect(apiGet).toHaveBeenCalledTimes(2));
     await act(async () => stale.resolve(source));
     expect(result.current.move.isPending).toBe(true);
-    expect(result.current.list.data?.pages[0].messages).toEqual([]);
+    expect(result.current.list.data?.messages).toEqual([]);
     act(() => fresh.resolve({ ...source, messages: [], total_count: 0 }));
     await waitFor(() => expect(result.current.move.isSuccess).toBe(true));
-    expect(result.current.list.data?.pages[0].messages).toEqual([]);
+    expect(result.current.list.data?.messages).toEqual([]);
   } finally { unmount(); client.clear(); }
 });
 
@@ -84,8 +84,8 @@ it("protects sibling moves across hook instances and invalidates search after si
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   let messages = [{ uid: 7, folder: "INBOX" }, { uid: 8, folder: "INBOX" }];
   const page = () => ({ messages: [...messages], page: 0, per_page: 50, total_count: messages.length });
-  client.setQueryData(["messages", "INBOX"], { pages: [page()], pageParams: [0] });
-  client.setQueryData(["messages", "Junk"], { pages: [{ ...page(), messages: [{ uid: 7, folder: "Junk" }], total_count: 1 }], pageParams: [0] });
+  client.setQueryData(["messages", "INBOX", 0, 15], page());
+  client.setQueryData(["messages", "Junk", 0, 15], { ...page(), messages: [{ uid: 7, folder: "Junk" }], total_count: 1 });
   const a = deferred<unknown>(), b = deferred<unknown>();
   vi.mocked(apiPost).mockReset().mockImplementationOnce(() => a.promise).mockImplementationOnce(() => b.promise);
   vi.mocked(apiGet).mockImplementation(async () => page());
@@ -96,21 +96,21 @@ it("protects sibling moves across hook instances and invalidates search after si
     act(() => { result.current.a.mutate({ fromFolder: "INBOX", toFolder: "Junk", uid: 7 }); result.current.b.mutate({ fromFolder: "INBOX", toFolder: "Junk", uid: 8 }); });
     await waitFor(() => expect(apiPost).toHaveBeenCalledTimes(2));
     await act(async () => { await client.invalidateQueries({ queryKey: ["messages", "INBOX"] }); });
-    expect(result.current.list.data?.pages[0].messages).toEqual([]);
-    expect(result.current.list.data?.pages[0].total_count).toBe(0);
-    expect(result.current.junk.data?.pages[0].messages).toEqual([{ uid: 7, folder: "Junk" }]);
+    expect(result.current.list.data?.messages).toEqual([]);
+    expect(result.current.list.data?.total_count).toBe(0);
+    expect(result.current.junk.data?.messages).toEqual([{ uid: 7, folder: "Junk" }]);
     messages = [];
     act(() => { a.resolve({}); b.resolve({}); });
     await waitFor(() => expect(result.current.a.isSuccess && result.current.b.isSuccess).toBe(true));
     await waitFor(() => expect(invalidations).toHaveBeenCalledWith({ queryKey: ["search"] }));
-    expect(result.current.list.data?.pages[0].messages).toEqual([]);
+    expect(result.current.list.data?.messages).toEqual([]);
   } finally { unmount(); client.clear(); }
 });
 
 it("rolls back only the failed row without resurrecting a successful sibling or replacing destination changes", async () => {
   const client = new QueryClient();
-  const source = { pages: [{ messages: [{ uid: 7, folder: "INBOX" }, { uid: 8, folder: "INBOX" }], page: 0, per_page: 50, total_count: 2 }], pageParams: [0] };
-  client.setQueryData(["messages", "INBOX"], source);
+  const source = { messages: [{ uid: 7, folder: "INBOX" }, { uid: 8, folder: "INBOX" }], page: 0, per_page: 50, total_count: 2 };
+  client.setQueryData(["messages", "INBOX", 0, 15], source);
   const a = deferred<unknown>(), b = deferred<unknown>();
   vi.mocked(apiPost).mockReset().mockImplementationOnce(() => a.promise).mockImplementationOnce(() => b.promise);
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
@@ -123,25 +123,21 @@ it("rolls back only the failed row without resurrecting a successful sibling or 
     await waitFor(() => expect(apiPost).toHaveBeenCalledTimes(2));
     act(() => b.resolve({}));
     await waitFor(() => expect(result.current.b.isSuccess).toBe(true));
-    const destination = { pages: [{ ...source.pages[0], messages: [{ uid: 99, folder: "Junk" }], total_count: 1 }], pageParams: [0] };
-    client.setQueryData(["messages", "Junk"], destination);
+    const destination = { ...source, messages: [{ uid: 99, folder: "Junk" }], total_count: 1 };
+    client.setQueryData(["messages", "Junk", 0, 15], destination);
     act(() => a.reject(new Error("Move failed")));
     await waitFor(() => expect(result.current.a.isError).toBe(true));
-    expect(client.getQueryData(["messages", "INBOX"])).toEqual({ ...source, pages: [{ ...source.pages[0], messages: [{ uid: 7, folder: "INBOX" }], total_count: 1 }] });
-    expect(client.getQueryData(["messages", "Junk"])).toEqual(destination);
+    expect(client.getQueryData(["messages", "INBOX", 0, 15])).toEqual({ ...source, messages: [{ uid: 7, folder: "INBOX" }], total_count: 1 });
+    expect(client.getQueryData(["messages", "Junk", 0, 15])).toEqual(destination);
   } finally { unmount(); client.clear(); }
 });
 
-it("counts distinct filtered UIDs across pages without double-decrementing optimistic data", () => {
+it("counts distinct filtered UIDs without double-decrementing optimistic data", () => {
   const message = (uid: number, folder = "INBOX") => ({ uid, folder } as MessageHeader);
-  const data = { pages: [
-    { messages: [message(7), message(9)], total_count: 4, page: 0, per_page: 2 },
-    { messages: [message(8), message(10)], total_count: 4, page: 1, per_page: 2 },
-  ], pageParams: [0, 1] };
+  const data = { messages: [message(7), message(9)], total_count: 4, page: 0, per_page: 2 };
   const filtered = hideMovedMessages(data, "INBOX", new Set([7, 8, 99]));
-  expect(filtered.pages.map(page => page.total_count)).toEqual([2, 2]);
-  expect(filtered.pages.flatMap(page => page.messages.map(item => item.uid))).toEqual([9, 10]);
-  expect(filtered.pageParams).toBe(data.pageParams);
+  expect(filtered.total_count).toBe(3);
+  expect(filtered.messages.map(item => item.uid)).toEqual([9]);
   expect(hideMovedMessages(filtered, "INBOX", new Set([7, 8]))).toBe(filtered);
   expect(hideMovedMessages(data, "Junk", new Set([7, 8]))).toBe(data);
 });
@@ -149,7 +145,7 @@ it("counts distinct filtered UIDs across pages without double-decrementing optim
 it("does not resurrect a successful move when final reconciliation fails", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   const source = { messages: [{ uid: 7, folder: "INBOX" }], page: 0, per_page: 50, total_count: 1 };
-  client.setQueryData(["messages", "INBOX"], { pages: [source], pageParams: [0] });
+  client.setQueryData(["messages", "INBOX", 0, 15], source);
   const move = deferred<unknown>();
   vi.mocked(apiPost).mockImplementation(() => move.promise);
   vi.mocked(apiGet).mockReset().mockResolvedValueOnce(source).mockRejectedValue(new Error("Offline"));
@@ -157,12 +153,12 @@ it("does not resurrect a successful move when final reconciliation fails", async
   const { result, unmount } = renderHook(() => ({ list: useMessages("INBOX"), move: useMoveMessage() }), { wrapper });
   try {
     act(() => result.current.move.mutate({ fromFolder: "INBOX", toFolder: "Junk", uid: 7 }));
-    await waitFor(() => expect(result.current.list.data?.pages[0].messages).toEqual([]));
+    await waitFor(() => expect(result.current.list.data?.messages).toEqual([]));
     await act(async () => { await client.invalidateQueries({ queryKey: ["messages", "INBOX"] }); });
-    expect(result.current.list.data?.pages[0].messages).toEqual([]);
+    expect(result.current.list.data?.messages).toEqual([]);
     act(() => move.resolve({}));
     await waitFor(() => expect(result.current.move.isSuccess).toBe(true));
-    expect(result.current.list.data?.pages[0].messages).toEqual([]);
+    expect(result.current.list.data?.messages).toEqual([]);
     expect(client.isMutating({ mutationKey: ["move-message"] })).toBe(0);
   } finally { unmount(); client.clear(); }
 });
@@ -171,7 +167,7 @@ it("keeps a slower sibling hidden after the first move reconciles", async () => 
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   let messages = [{ uid: 7, folder: "INBOX" }, { uid: 8, folder: "INBOX" }];
   const page = () => ({ messages: [...messages], total_count: messages.length, page: 0, per_page: 50 });
-  client.setQueryData(["messages", "INBOX"], { pages: [page()], pageParams: [0] });
+  client.setQueryData(["messages", "INBOX", 0, 15], page());
   const a = deferred<unknown>(), b = deferred<unknown>();
   vi.mocked(apiPost).mockReset().mockImplementationOnce(() => a.promise).mockImplementationOnce(() => b.promise);
   vi.mocked(apiGet).mockImplementation(async () => page());
@@ -184,11 +180,11 @@ it("keeps a slower sibling hidden after the first move reconciles", async () => 
     act(() => a.resolve({}));
     await waitFor(() => expect(result.current.a.isSuccess).toBe(true));
     expect(result.current.b.isPending).toBe(true);
-    expect(result.current.list.data?.pages[0].messages).toEqual([]);
+    expect(result.current.list.data?.messages).toEqual([]);
     messages = [];
     act(() => b.resolve({}));
     await waitFor(() => expect(result.current.b.isSuccess).toBe(true));
-    expect(result.current.list.data?.pages[0].messages).toEqual([]);
+    expect(result.current.list.data?.messages).toEqual([]);
   } finally { unmount(); client.clear(); }
 });
 
@@ -196,7 +192,7 @@ it("queues rapid Junk clicks locally, deduplicates, and continues FIFO after a f
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   let messages = [{ uid: 7, folder: "INBOX" }, { uid: 8, folder: "INBOX" }, { uid: 9, folder: "INBOX" }];
   const page = () => ({ messages: [...messages], total_count: messages.length, page: 0, per_page: 50 });
-  client.setQueryData(["messages", "INBOX"], { pages: [page()], pageParams: [0] });
+  client.setQueryData(["messages", "INBOX", 0, 15], page());
   const a = deferred<unknown>(), b = deferred<unknown>();
   vi.mocked(apiPost).mockReset().mockImplementationOnce(() => a.promise).mockImplementationOnce(() => b.promise);
   vi.mocked(apiGet).mockImplementation(async () => page());
@@ -211,13 +207,13 @@ it("queues rapid Junk clicks locally, deduplicates, and continues FIFO after a f
     await waitFor(() => expect(apiPost).toHaveBeenCalledTimes(1));
     expect(useUiStore.getState().selectedMessageUid).toBe(8);
     act(() => result.current.queue.mutate({ fromFolder: "INBOX", toFolder: "Junk", uid: 8 }));
-    await waitFor(() => expect(result.current.list.data?.pages[0].messages.map(m => m.uid)).toEqual([9]));
+    await waitFor(() => expect(result.current.list.data?.messages.map(m => m.uid)).toEqual([9]));
     expect(useUiStore.getState().selectedMessageUid).toBe(9);
     expect(apiPost).toHaveBeenCalledTimes(1);
     expect(client.isMutating({ mutationKey: ["move-message"] })).toBe(2);
     act(() => a.reject(new Error("First move failed")));
     await waitFor(() => expect(apiPost).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(result.current.list.data?.pages[0].messages.map(m => m.uid)).toEqual([7, 9]));
+    await waitFor(() => expect(result.current.list.data?.messages.map(m => m.uid)).toEqual([7, 9]));
     expect(useUiStore.getState().selectedMessageUid).toBe(9);
     messages = messages.filter(m => m.uid !== 8);
     act(() => b.resolve({}));
@@ -232,11 +228,11 @@ it("queues rapid Junk clicks locally, deduplicates, and continues FIFO after a f
 it("does not remove a new account's same UID when an old move finishes reconciliation", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   const refresh = deferred<unknown>();
-  const page = (subject: string) => ({ pages: [{ messages: [{ uid: 7, folder: "INBOX", subject }], page: 0, per_page: 50, total_count: 1 }], pageParams: [0] });
+  const page = (subject: string) => ({ messages: [{ uid: 7, folder: "INBOX", subject }], page: 0, per_page: 50, total_count: 1 });
   const previousAccount = useAuthStore.getState().activeAccountId;
   useAuthStore.setState({ activeAccountId: "account-a" });
   useUiStore.setState({ activeFolder: "INBOX", selectedMessageUid: null });
-  client.setQueryData(["messages", "INBOX"], page("Account A"));
+  client.setQueryData(["messages", "INBOX", 0, 15], page("Account A"));
   client.setQueryData(["folders"], {});
   vi.mocked(apiPost).mockReset().mockResolvedValue({});
   vi.mocked(apiGet).mockReset().mockImplementation(() => refresh.promise);
@@ -251,10 +247,10 @@ it("does not remove a new account's same UID when an old move finishes reconcili
     act(() => {
       useAuthStore.setState({ activeAccountId: "account-b" });
       client.clear();
-      client.setQueryData(["messages", "INBOX"], page("Account B"));
+      client.setQueryData(["messages", "INBOX", 0, 15], page("Account B"));
     });
     await waitFor(() => expect(result.current.move.isSuccess).toBe(true));
-    expect(client.getQueryData(["messages", "INBOX"])).toEqual(page("Account B"));
+    expect(client.getQueryData(["messages", "INBOX", 0, 15])).toEqual(page("Account B"));
   } finally {
     unmount(); client.clear(); refresh.resolve({});
     useAuthStore.setState({ activeAccountId: previousAccount });
@@ -301,10 +297,10 @@ it.each([false, true])("does not roll back old rows after switching accounts (re
   const client = new QueryClient();
   const move = deferred<unknown>();
   const previousAccount = useAuthStore.getState().activeAccountId;
-  const source = { pages: [{ messages: [{ uid: 7, folder: "INBOX" }, { uid: 8, folder: "INBOX" }], page: 0, per_page: 50, total_count: 2 }], pageParams: [0] };
+  const source = { messages: [{ uid: 7, folder: "INBOX" }, { uid: 8, folder: "INBOX" }], page: 0, per_page: 50, total_count: 2 };
   useAuthStore.setState({ activeAccountId: "account-a" });
   useUiStore.setState({ activeFolder: "INBOX", selectedMessageUid: 7 });
-  client.setQueryData(["messages", "INBOX"], source);
+  client.setQueryData(["messages", "INBOX", 0, 15], source);
   vi.mocked(apiPost).mockReset().mockImplementation(() => move.promise);
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
   const { result, unmount } = renderHook(() => useMoveMessage(), { wrapper });
@@ -314,13 +310,13 @@ it.each([false, true])("does not roll back old rows after switching accounts (re
     act(() => {
       useAuthStore.setState({ activeAccountId: "account-b" }); client.clear();
       if (switchBack) { useAuthStore.setState({ activeAccountId: "account-a" }); client.clear(); }
-      client.setQueryData(["messages", "INBOX"], { ...source, pages: [{ ...source.pages[0], messages: [{ uid: 8, folder: "INBOX" }], total_count: 1 }] });
+      client.setQueryData(["messages", "INBOX", 0, 15], { ...source, messages: [{ uid: 8, folder: "INBOX" }], total_count: 1 });
       useUiStore.setState({ selectedMessageUid: 8 });
     });
-    const newCache = client.getQueryData(["messages", "INBOX"]);
+    const newCache = client.getQueryData(["messages", "INBOX", 0, 15]);
     act(() => move.reject(new Error("Old account move failed")));
     await waitFor(() => expect(result.current.isError).toBe(true));
-    expect(client.getQueryData(["messages", "INBOX"])).toBe(newCache);
+    expect(client.getQueryData(["messages", "INBOX", 0, 15])).toBe(newCache);
     expect(useUiStore.getState().selectedMessageUid).toBe(8);
   } finally {
     unmount(); client.clear(); useAuthStore.setState({ activeAccountId: previousAccount });

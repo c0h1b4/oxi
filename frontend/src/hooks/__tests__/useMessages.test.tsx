@@ -12,10 +12,10 @@ vi.mock("@/lib/ws-context", () => ({ useWsStatus: () => ({ status: "connected" }
 describe("folder navigation", () => {
   it("never inserts the source UID into Spam during or after a move", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-    const source = { pages: [{ messages: [{ uid: 16891, folder: "INBOX" }], page: 0, per_page: 50, total_count: 1 }], pageParams: [0] };
-    const destination = { pages: [{ messages: [], page: 0, per_page: 50, total_count: 0 }], pageParams: [0] };
-    client.setQueryData(["messages", "INBOX"], source);
-    client.setQueryData(["messages", "Spam"], destination);
+    const source = { messages: [{ uid: 16891, folder: "INBOX" }], page: 0, per_page: 15, total_count: 1 };
+    const destination = { messages: [], page: 0, per_page: 15, total_count: 0 };
+    client.setQueryData(["messages", "INBOX", 0, 15], source);
+    client.setQueryData(["messages", "Spam", 0, 15], destination);
     client.setQueryData(["search", "test", undefined, "date_desc", undefined], { results: [{ uid: 16891, folder: "INBOX" }], total_count: 1, query: "test" });
     let finish!: () => void;
     vi.mocked(apiPost).mockImplementation(() => new Promise(resolve => { finish = () => resolve({ status: "ok" }); }));
@@ -23,12 +23,12 @@ describe("folder navigation", () => {
     const { result, unmount } = renderHook(() => ({ move: useMoveMessage(), search: useSearch("test") }), { wrapper });
     act(() => result.current.move.mutate({ fromFolder: "INBOX", toFolder: "Spam", uid: 16891 }));
     await waitFor(() => expect(finish).toBeDefined());
-    expect(client.getQueryData(["messages", "Spam"])).toEqual(destination);
+    expect(client.getQueryData(["messages", "Spam", 0, 15])).toEqual(destination);
     expect(result.current.search.data).toEqual({ results: [], total_count: 0, query: "test" });
     vi.mocked(apiGet).mockResolvedValue({ results: [], total_count: 0, query: "test" });
     act(() => finish());
     await waitFor(() => expect(result.current.move.isSuccess).toBe(true));
-    expect(client.getQueryData(["messages", "Spam"])).toEqual(destination);
+    expect(client.getQueryData(["messages", "Spam", 0, 15])).toEqual(destination);
     unmount();
     client.clear();
   });

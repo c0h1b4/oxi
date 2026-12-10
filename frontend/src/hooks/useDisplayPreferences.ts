@@ -11,6 +11,7 @@ export interface DisplayPreferences {
   compose_format: "html" | "text";
   animation_mode?: AnimationMode | null;
   deep_index: boolean;
+  messages_per_page: number;
   updated_at: string;
 }
 
@@ -21,6 +22,7 @@ interface UpdateDisplayPreferences {
   compose_format?: "html" | "text";
   animation_mode?: AnimationMode | null;
   deep_index?: boolean;
+  messages_per_page?: number;
 }
 
 export function useDisplayPreferences() {

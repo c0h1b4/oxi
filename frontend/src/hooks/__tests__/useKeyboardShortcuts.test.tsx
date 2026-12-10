@@ -31,7 +31,7 @@ vi.mock("@/hooks/useMessages", () => ({
   useUpdateFlags: () => ({ mutate: vi.fn() }),
   useMoveMessage: () => ({ mutate: vi.fn() }),
   useDeleteMessage: () => ({ mutate: vi.fn() }),
-  useMessages: () => ({ data: { pages: [] } }),
+  useMessages: () => ({ data: { messages: [] } }),
 }));
 
 vi.mock("@/hooks/useSearch", () => ({

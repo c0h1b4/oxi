@@ -18,7 +18,7 @@ import {
 import { useIsFetching } from "@tanstack/react-query";
 import { useFolders, useRenameFolder } from "@/hooks/useFolders";
 import { useQuota } from "@/hooks/useQuota";
-import { useMoveMessage, usePrefetchAllFolders } from "@/hooks/useMessages";
+import { useMoveMessage } from "@/hooks/useMessages";
 import { useListDrafts } from "@/hooks/useCompose";
 import { useUiStore } from "@/stores/useUiStore";
 import { Button } from "@/components/ui/button";
@@ -508,14 +508,6 @@ export function FolderTree() {
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [renamingFolder, setRenamingFolder] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(loadExpandedFolders);
-
-  const folders = data?.folders ?? [];
-
-  // Prefetch messages for all folders in the background after folder list loads.
-  usePrefetchAllFolders(
-    folders.map((f) => f.name),
-    activeFolder,
-  );
 
   // Build the collapsible hierarchy from the flat IMAP folder list.
   const delimiter = useMemo(
