@@ -170,7 +170,7 @@ export const MessageListItem = memo(function MessageListItem({
             <span
               className={cn(
                 "size-1.5 rounded-full",
-                isUnread ? "bg-green-600 dark:bg-green-500" : "bg-border",
+                isUnread ? "bg-primary" : "bg-border",
               )}
             />
           </button>
@@ -197,7 +197,7 @@ export const MessageListItem = memo(function MessageListItem({
         <span className="shrink-0 text-muted-foreground">&mdash;</span>
 
         {/* Subject */}
-        <span className={cn("min-w-0 flex-1 truncate", isUnread ? "text-green-600 dark:text-green-500" : isFlagged && "text-primary")}>{message.subject || "(no subject)"}</span>
+        <span className={cn("min-w-0 flex-1 truncate", (isUnread || isFlagged) && "text-primary")}>{message.subject || "(no subject)"}</span>
 
         {/* Tag color dots */}
         <TagDots tags={message.tags} />
@@ -320,14 +320,14 @@ export const MessageListItem = memo(function MessageListItem({
             <span
               className={cn(
                 "size-1.5 rounded-full",
-                isUnread ? "bg-green-600 dark:bg-green-500" : "bg-border",
+                isUnread ? "bg-primary" : "bg-border",
               )}
             />
           </button>
         )}
 
         <span className="min-w-0 flex-1 truncate text-sm">
-          <span className={cn(isUnread ? "font-medium" : "font-normal", isUnread ? "text-green-600 dark:text-green-500" : isFlagged ? "text-primary" : "text-foreground")}>
+          <span className={cn(isUnread ? "font-medium" : "font-normal", (isUnread || isFlagged) ? "text-primary" : "text-foreground")}>
             {message.subject || "(no subject)"}
           </span>
           {message.snippet && (
